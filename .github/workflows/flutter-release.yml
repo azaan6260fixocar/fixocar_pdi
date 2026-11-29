@@ -19,6 +19,15 @@ on:
         description: "Monotonic Android versionCode override (defaults to run_number if blank)"
         required: false
         default: ""
+      artifact_format:
+        description: "Output format: both (APK + Play Store AAB), apk (direct install), or aab (Play Store)"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - both
+          - apk
+          - aab
       signing_mode:
         description: "Release signing (requires keystore secrets) or debug-preview (CI test build only)"
         required: true
@@ -91,13 +100,14 @@ jobs:
             echo "Release upload keystore configured."
           elif [ "$SIGNING_MODE" = "debug-preview" ]; then
             echo "ALLOW_CI_DEBUG_SIGNING=true" >> "$GITHUB_ENV"
-            echo "::warning::Building debug-signed preview AAB (not for Play Store release)."
+            echo "::warning::Building debug-signed preview artifacts (not for Play Store release)."
           else
             echo "::error::Missing Android signing secrets. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD in GitHub Repository Secrets, or re-run with signing_mode=debug-preview for a test build."
             exit 1
           fi
 
-      - name: Build Android App Bundle (AAB) with --dart-define and version overrides
+      - name: Build Android App Bundle (AAB) for Google Play
+        if: inputs.artifact_format == 'both' || inputs.artifact_format == 'aab'
         env:
           ENV_NAME: ${{ inputs.env_name }}
           BUILD_NAME: ${{ inputs.build_name }}
@@ -114,14 +124,41 @@ jobs:
             --dart-define="SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY" \
             --dart-define="API_BASE_URL=$API_BASE_URL"
 
+      - name: Build installable Android APK
+        if: inputs.artifact_format == 'both' || inputs.artifact_format == 'apk'
+        env:
+          ENV_NAME: ${{ inputs.env_name }}
+          BUILD_NAME: ${{ inputs.build_name }}
+          BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+        run: |
+          flutter build apk --release \
+            --build-name="$BUILD_NAME" \
+            --build-number="$BUILD_NUMBER" \
+            --dart-define="ENV_NAME=$ENV_NAME" \
+            --dart-define="SUPABASE_URL=$SUPABASE_URL" \
+            --dart-define="SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY" \
+            --dart-define="API_BASE_URL=$API_BASE_URL"
+
       - name: Clean up transient signing files
         if: always()
         run: |
           rm -f android/key.properties android/keystore/upload-keystore.jks
 
-      - name: Upload AAB artifact
+      - name: Upload Play Store AAB artifact
+        if: inputs.artifact_format == 'both' || inputs.artifact_format == 'aab'
         uses: actions/upload-artifact@v4
         with:
-          name: baycheck-pdi-${{ inputs.env_name }}-${{ inputs.signing_mode }}-v${{ inputs.build_name }}
+          name: baycheck-pdi-${{ inputs.env_name }}-${{ inputs.signing_mode }}-v${{ inputs.build_name }}-aab
           path: build/app/outputs/bundle/release/app-release.aab
+          retention-days: 14
+
+      - name: Upload installable APK artifact
+        if: inputs.artifact_format == 'both' || inputs.artifact_format == 'apk'
+        uses: actions/upload-artifact@v4
+        with:
+          name: baycheck-pdi-${{ inputs.env_name }}-${{ inputs.signing_mode }}-v${{ inputs.build_name }}-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 14
