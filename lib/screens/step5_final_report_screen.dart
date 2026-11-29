@@ -184,9 +184,10 @@ class _Step5FinalReportScreenState extends State<Step5FinalReportScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
-                      'PDI HEALTH SCORE',
+                      '${widget.state.pdiId} · ${widget.state.customerId}',
                       style: TextStyle(
                         color: verdictFg,
+                        fontFamily: 'monospace',
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
                       ),
@@ -254,9 +255,11 @@ class _Step5FinalReportScreenState extends State<Step5FinalReportScreen> {
 
         // Breakdown Sections
         _ReportCard(
-          title: '1. Vehicle & Tools',
+          title: '1. PDI Identity, Customer & Vehicle',
           lines: <String>[
+            'PDI ID: ${widget.state.pdiId} · Customer ID: ${widget.state.customerId}',
             'Customer: ${widget.state.customerName.isEmpty ? '—' : widget.state.customerName} (${widget.state.whatsappNumber})',
+            'Email: ${widget.state.customerEmail.isEmpty ? '—' : widget.state.customerEmail}',
             'Location: ${widget.state.dealershipLocation.isEmpty ? '—' : widget.state.dealershipLocation}',
             'VIN: ${widget.state.vin.isEmpty ? '—' : widget.state.vin.toUpperCase()} · Odo: ${widget.state.odometerKm} km',
             'Powertrain: ${widget.state.powertrain.label}',
@@ -293,22 +296,24 @@ class _Step5FinalReportScreenState extends State<Step5FinalReportScreen> {
                 .where((e) => e.isFlagged)
                 .map(
                   (e) =>
-                      '• ${e.label}${e.note.isNotEmpty ? ' — ${e.note}' : ''}',
+                      '• ${e.displayLabelFor(widget.state.powertrain)}${e.note.isNotEmpty ? ' — ${e.note}' : ''}',
                 ),
           ],
         ),
         _ReportCard(
-          title: '4. Mechanical, Fluid Levels, Leaks & Brakes',
+          title: widget.state.powertrain == PowertrainType.ev
+              ? '4. EV High-Voltage Drivetrain, Fluids & Common Chassis'
+              : '4. Mechanical, Fluid Levels, Leaks & Common Chassis',
           lines: <String>[
-            'Fluids Checked: ${widget.state.fluidChecks.where((f) => f.level != FluidLevelStatus.pending).length}/${widget.state.fluidChecks.length} · Low/Abnormal/Leaks: ${widget.state.fluidIssueCount}',
-            ...widget.state.fluidChecks
+            'Fluids Checked: ${widget.state.activeFluidChecks.where((f) => f.level != FluidLevelStatus.pending).length}/${widget.state.activeFluidChecks.length} · Low/Abnormal/Leaks: ${widget.state.fluidIssueCount}',
+            ...widget.state.activeFluidChecks
                 .where((f) => f.isFlagged)
                 .map(
                   (f) =>
-                      '• ${f.label}: ${f.level.label}${f.leakNoted ? ' [LEAK NOTED]' : ''}${f.note.isNotEmpty ? ' — ${f.note}' : ''}',
+                      '• ${f.displayLabelFor(widget.state.powertrain)}: ${f.level.label}${f.leakNoted ? ' [LEAK NOTED]' : ''}${f.note.isNotEmpty ? ' — ${f.note}' : ''}',
                 ),
-            'Engine, Clutch, Gearbox & Brakes Flagged: ${widget.state.mechanicalIssueCount}',
-            ...widget.state.mechanicalChecks
+            '${widget.state.powertrain == PowertrainType.ev ? 'EV Drivetrain, Suspension, Steering & Brakes' : 'Engine, Clutch, Gearbox, Suspension & Brakes'} Flagged: ${widget.state.mechanicalIssueCount}',
+            ...widget.state.activeMechanicalChecks
                 .where((m) => m.isFlagged)
                 .map(
                   (m) =>

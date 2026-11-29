@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../models/pdi_models.dart';
+import '../services/camera_capture_service.dart';
 
 class Step2PanelCaptureScreen extends StatefulWidget {
   const Step2PanelCaptureScreen({
@@ -20,7 +23,7 @@ class Step2PanelCaptureScreen extends StatefulWidget {
 }
 
 class _Step2PanelCaptureScreenState extends State<Step2PanelCaptureScreen> {
-  // 0 = Paint & Panels, 1 = Outer Electricals & Controls, 2 = Mechanical & Fluids
+  // 0 = Paint & Panels, 1 = Outer Electricals & Controls, 2 = EV/Mechanical & Chassis
   int _activeSegment = 0;
   String? _expandedPanelKey;
 
@@ -64,6 +67,66 @@ class _Step2PanelCaptureScreenState extends State<Step2PanelCaptureScreen> {
         .map((m) => m.key == updated.key ? updated : m)
         .toList();
     widget.onChanged(widget.state.copyWith(mechanicalChecks: next));
+  }
+
+  Future<void> _captureSidePhoto(ExteriorSideOverview overview) async {
+    final result = await CameraCaptureService.capturePhotoFromCamera();
+    if (result.cancelled) return;
+    if (!result.hasFile) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result.errorMessage ?? 'Unable to open camera for side photo.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    _updateSideOverview(overview.copyWith(photoPath: result.path));
+  }
+
+  Future<void> _capturePanelPhoto(PanelCaptureRecord panel) async {
+    final result = await CameraCaptureService.capturePhotoFromCamera();
+    if (result.cancelled) return;
+    if (!result.hasFile) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result.errorMessage ?? 'Unable to open camera for panel photo.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    final nextPhotos = List<String>.from(panel.photoPaths)..add(result.path!);
+    _updatePanel(panel.copyWith(photoPaths: nextPhotos));
+  }
+
+  Future<void> _capturePanelVideo(PanelCaptureRecord panel) async {
+    final result = await CameraCaptureService.recordShortVideoFromCamera();
+    if (result.cancelled) return;
+    if (!result.hasFile) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result.errorMessage ?? 'Unable to open camera for video clip.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    _updatePanel(
+      panel.copyWith(
+        videoPath: result.path,
+        videoDurationSec: 10,
+      ),
+    );
   }
 
   Future<void> _openPinEditor({
@@ -221,20 +284,22 @@ class _Step2PanelCaptureScreenState extends State<Step2PanelCaptureScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isEv = widget.state.powertrain == PowertrainType.ev;
+    final activeFluids = widget.state.activeFluidChecks;
+    final activeMechs = widget.state.activeMechanicalChecks;
     final panelsDone = widget.state.panels
         .where((p) => p.status != PanelStatus.pending)
         .length;
     final elecDone = widget.state.electricalChecks
         .where((e) => e.status != CheckItemStatus.pending)
         .length;
-    final mechDone = widget.state.fluidChecks
+    final mechDone = activeFluids
             .where((f) => f.level != FluidLevelStatus.pending)
             .length +
-        widget.state.mechanicalChecks
+        activeMechs
             .where((m) => m.status != CheckItemStatus.pending)
             .length;
-    final mechTotal =
-        widget.state.fluidChecks.length + widget.state.mechanicalChecks.length;
+    final mechTotal = activeFluids.length + activeMechs.length;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 36),
@@ -252,7 +317,7 @@ class _Step2PanelCaptureScreenState extends State<Step2PanelCaptureScreen> {
                     ),
                   ),
                   Text(
-                    'Panels $panelsDone/${widget.state.panels.length} · Electricals $elecDone/${widget.state.electricalChecks.length} · Mech $mechDone/$mechTotal',
+                    '${widget.state.pdiId} · Panels $panelsDone/${widget.state.panels.length} · Elec $elecDone/${widget.state.electricalChecks.length} · ${isEv ? 'EV/Chassis' : 'Mech'} $mechDone/$mechTotal',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -270,21 +335,24 @@ class _Step2PanelCaptureScreenState extends State<Step2PanelCaptureScreen> {
 
         // 3-Segment Switcher
         SegmentedButton<int>(
-          segments: const <ButtonSegment<int>>[
-            ButtonSegment<int>(
+          segments: <ButtonSegment<int>>[
+            const ButtonSegment<int>(
               value: 0,
               icon: Icon(Icons.directions_car_outlined, size: 16),
               label: Text('Paint & Panels'),
             ),
-            ButtonSegment<int>(
+            const ButtonSegment<int>(
               value: 1,
               icon: Icon(Icons.electric_car_outlined, size: 16),
               label: Text('Electricals'),
             ),
             ButtonSegment<int>(
               value: 2,
-              icon: Icon(Icons.build_outlined, size: 16),
-              label: Text('Mechanical'),
+              icon: Icon(
+                isEv ? Icons.electric_bolt : Icons.build_outlined,
+                size: 16,
+              ),
+              label: Text(isEv ? 'EV & Chassis' : 'Mechanical'),
             ),
           ],
           selected: <int>{_activeSegment},
@@ -319,28 +387,17 @@ class _Step2PanelCaptureScreenState extends State<Step2PanelCaptureScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          '4-Side Exterior Photos & Colour Mismatch',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Text(
-                          'Capture Left, Right, Front, and Rear full views and flag any shade/repaint colour mismatch right here.',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+              Text(
+                '4-Side Exterior Photos & Colour Mismatch',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                'Tap any side to open the camera for Left, Right, Front, and Rear photos and flag any shade/repaint colour mismatch right here.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
               const SizedBox(height: 12),
               GridView.count(
@@ -352,6 +409,9 @@ class _Step2PanelCaptureScreenState extends State<Step2PanelCaptureScreen> {
                 childAspectRatio: 0.92,
                 children: widget.state.sideOverviews.map((overview) {
                   final hasPhoto = overview.photoPath != null;
+                  final hasRealFile = CameraCaptureService.isExistingLocalFile(
+                    overview.photoPath,
+                  );
                   return Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
@@ -380,45 +440,54 @@ class _Step2PanelCaptureScreenState extends State<Step2PanelCaptureScreen> {
                         Expanded(
                           child: InkWell(
                             borderRadius: BorderRadius.circular(8),
-                            onTap: () {
-                              final stamp =
-                                  DateTime.now().millisecondsSinceEpoch;
-                              _updateSideOverview(
-                                overview.copyWith(
-                                  photoPath:
-                                      'local://captures/${widget.state.sessionId}/side_${overview.side.code}_$stamp.jpg',
-                                ),
-                              );
-                            },
-                            child: Container(
-                              width: double.infinity,
-                              decoration: BoxDecoration(
-                                color: hasPhoto
-                                    ? const Color(0xFF0F172A)
-                                    : const Color(0xFFE2E8F0),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
+                            onTap: () => _captureSidePhoto(overview),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: Stack(
+                                fit: StackFit.expand,
                                 children: <Widget>[
-                                  Icon(
-                                    hasPhoto
-                                        ? Icons.check_circle
-                                        : Icons.add_a_photo_outlined,
-                                    color: hasPhoto
-                                        ? const Color(0xFF34D399)
-                                        : const Color(0xFF475569),
-                                    size: 24,
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    hasPhoto ? 'Captured · Retake' : 'Tap to Capture',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
+                                  if (hasRealFile)
+                                    Image.file(
+                                      File(overview.photoPath!),
+                                      fit: BoxFit.cover,
+                                    )
+                                  else
+                                    Container(
                                       color: hasPhoto
-                                          ? Colors.white
-                                          : const Color(0xFF334155),
+                                          ? const Color(0xFF0F172A)
+                                          : const Color(0xFFE2E8F0),
+                                    ),
+                                  Container(
+                                    color: hasPhoto
+                                        ? const Color(0x660F172A)
+                                        : Colors.transparent,
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: <Widget>[
+                                        Icon(
+                                          hasPhoto
+                                              ? Icons.camera_alt
+                                              : Icons.add_a_photo_outlined,
+                                          color: hasPhoto
+                                              ? Colors.white
+                                              : const Color(0xFF475569),
+                                          size: 24,
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          hasPhoto
+                                              ? 'Captured · Retake'
+                                              : 'Open Camera',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: hasPhoto
+                                                ? Colors.white
+                                                : const Color(0xFF334155),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ],
@@ -581,6 +650,11 @@ class _Step2PanelCaptureScreenState extends State<Step2PanelCaptureScreen> {
     PanelCaptureRecord panel,
     PaintPanelReading? paintReading,
   ) {
+    final latestPhoto =
+        panel.photoPaths.isNotEmpty ? panel.photoPaths.last : null;
+    final hasRealPanelPhoto =
+        CameraCaptureService.isExistingLocalFile(latestPhoto);
+
     return Container(
       width: double.infinity,
       color: const Color(0xFFF8FAFC),
@@ -611,7 +685,7 @@ class _Step2PanelCaptureScreenState extends State<Step2PanelCaptureScreen> {
           ),
           const SizedBox(height: 10),
 
-          // Interactive Tap-to-Mark Canvas right inside the expanded panel!
+          // Interactive Tap-to-Mark Canvas right inside the expanded panel
           AspectRatio(
             aspectRatio: 16 / 10,
             child: LayoutBuilder(
@@ -633,65 +707,84 @@ class _Step2PanelCaptureScreenState extends State<Step2PanelCaptureScreen> {
                         color: theme.colorScheme.outlineVariant,
                       ),
                     ),
-                    child: Stack(
-                      children: <Widget>[
-                        Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Icon(
-                                panel.photoPaths.isEmpty
-                                    ? Icons.add_a_photo_outlined
-                                    : Icons.touch_app_outlined,
-                                color: const Color(0xFF94A3B8),
-                                size: 30,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(9),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: <Widget>[
+                          if (hasRealPanelPhoto)
+                            Image.file(
+                              File(latestPhoto!),
+                              fit: BoxFit.cover,
+                            ),
+                          Center(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
                               ),
-                              const SizedBox(height: 6),
-                              Text(
-                                panel.photoPaths.isEmpty
-                                    ? 'Capture photo or tap anywhere to tag a defect pin'
-                                    : '${panel.photoPaths.length} photo(s) attached · Tap to place defect pin',
-                                style: const TextStyle(
-                                  color: Color(0xFFCBD5E1),
-                                  fontSize: 12,
-                                ),
-                                textAlign: TextAlign.center,
+                              decoration: BoxDecoration(
+                                color: const Color(0x990F172A),
+                                borderRadius: BorderRadius.circular(8),
                               ),
-                            ],
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  Icon(
+                                    panel.photoPaths.isEmpty
+                                        ? Icons.add_a_photo_outlined
+                                        : Icons.touch_app_outlined,
+                                    color: const Color(0xFFCBD5E1),
+                                    size: 26,
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    panel.photoPaths.isEmpty
+                                        ? 'Open Camera below or tap here to tag a defect pin'
+                                        : '${panel.photoPaths.length} photo(s) · Tap anywhere to place defect pin',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11.5,
+                                    ),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
-                        ),
-                        for (final pin in panel.imperfections)
-                          Positioned(
-                            left: (pin.nx * constraints.maxWidth) - 14,
-                            top: (pin.ny * constraints.maxHeight) - 14,
-                            child: GestureDetector(
-                              onTap: () => _openPinEditor(
-                                panel: panel,
-                                nx: pin.nx,
-                                ny: pin.ny,
-                                existing: pin,
-                              ),
-                              child: CircleAvatar(
-                                radius: 14,
-                                backgroundColor:
-                                    pin.severity == DefectSeverity.major
-                                        ? const Color(0xFFDC2626)
-                                        : (pin.severity ==
-                                                DefectSeverity.moderate
-                                            ? const Color(0xFFD97706)
-                                            : const Color(0xFF2563EB)),
-                                child: Text(
-                                  '${pin.pinNumber}',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
+                          for (final pin in panel.imperfections)
+                            Positioned(
+                              left: (pin.nx * constraints.maxWidth) - 14,
+                              top: (pin.ny * constraints.maxHeight) - 14,
+                              child: GestureDetector(
+                                onTap: () => _openPinEditor(
+                                  panel: panel,
+                                  nx: pin.nx,
+                                  ny: pin.ny,
+                                  existing: pin,
+                                ),
+                                child: CircleAvatar(
+                                  radius: 14,
+                                  backgroundColor:
+                                      pin.severity == DefectSeverity.major
+                                          ? const Color(0xFFDC2626)
+                                          : (pin.severity ==
+                                                  DefectSeverity.moderate
+                                              ? const Color(0xFFD97706)
+                                              : const Color(0xFF2563EB)),
+                                  child: Text(
+                                    '${pin.pinNumber}',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 );
@@ -705,33 +798,17 @@ class _Step2PanelCaptureScreenState extends State<Step2PanelCaptureScreen> {
             runSpacing: 8,
             children: <Widget>[
               FilledButton.tonalIcon(
-                onPressed: () {
-                  final stamp = DateTime.now().millisecondsSinceEpoch;
-                  final nextPhotos = List<String>.from(panel.photoPaths)
-                    ..add(
-                      'local://captures/${widget.state.sessionId}/${panel.panelKey}_$stamp.jpg',
-                    );
-                  _updatePanel(panel.copyWith(photoPaths: nextPhotos));
-                },
+                onPressed: () => _capturePanelPhoto(panel),
                 icon: const Icon(Icons.camera_alt_outlined, size: 18),
-                label: Text('Add Photo (${panel.photoPaths.length})'),
+                label: Text('Open Camera (${panel.photoPaths.length})'),
               ),
               FilledButton.tonalIcon(
-                onPressed: () {
-                  final stamp = DateTime.now().millisecondsSinceEpoch;
-                  _updatePanel(
-                    panel.copyWith(
-                      videoPath:
-                          'local://captures/${widget.state.sessionId}/${panel.panelKey}_$stamp.mp4',
-                      videoDurationSec: 8,
-                    ),
-                  );
-                },
+                onPressed: () => _capturePanelVideo(panel),
                 icon: const Icon(Icons.videocam_outlined, size: 18),
                 label: Text(
                   panel.videoPath == null
-                      ? '5–10s Clip'
-                      : 'Clip (${panel.videoDurationSec}s)',
+                      ? 'Record 10s Clip'
+                      : 'Clip Saved (${panel.videoDurationSec}s)',
                 ),
               ),
               FilledButton.icon(
@@ -937,7 +1014,7 @@ class _Step2PanelCaptureScreenState extends State<Step2PanelCaptureScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         Text(
-                          item.label,
+                          item.displayLabelFor(widget.state.powertrain),
                           style: theme.textTheme.bodyMedium?.copyWith(
                             fontWeight: FontWeight.w600,
                           ),
@@ -1056,17 +1133,65 @@ class _Step2PanelCaptureScreenState extends State<Step2PanelCaptureScreen> {
   }
 
   // =========================================================================
-  // SEGMENT 3: MECHANICAL, FLUID LEVELS, LEAKS, ENGINE, CLUTCH, GEARS & BRAKES
+  // SEGMENT 3: POWERTRAIN-ADAPTIVE EV DRIVETRAIN OR ICE MECHANICAL + COMMON CHASSIS
   // =========================================================================
   List<Widget> _buildMechanicalSegment(ThemeData theme) {
+    final isEv = widget.state.powertrain == PowertrainType.ev;
+    final activeFluids = widget.state.activeFluidChecks;
+    final activeMechs = widget.state.activeMechanicalChecks;
     final groupedMech = <String, List<MechanicalCheckItem>>{};
-    for (final item in widget.state.mechanicalChecks) {
+    for (final item in activeMechs) {
       groupedMech
           .putIfAbsent(item.group, () => <MechanicalCheckItem>[])
           .add(item);
     }
 
     return <Widget>[
+      // Powertrain Checklist Scope Banner
+      Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isEv ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isEv ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
+          ),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Icon(
+              isEv ? Icons.electric_bolt : Icons.engineering,
+              color: isEv ? const Color(0xFF047857) : const Color(0xFFB45309),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    isEv
+                        ? 'EV Checklist Active — Engine & Clutch Removed'
+                        : '${widget.state.powertrain.code} Mechanical Checklist Active',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    isEv
+                        ? 'Inspecting HV battery pack/skid plate, CCS2 charging port, orange HV loom, inverter coolant & regen — plus common suspension, steering, leaks & brakes.'
+                        : 'Inspecting engine oil, noise, misfire, clutch, gearbox & fluids — plus common suspension, steering, leaks & brakes.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+
       // Fluid Levels & Leak Matrix
       Card(
         margin: const EdgeInsets.only(bottom: 12),
@@ -1076,7 +1201,9 @@ class _Step2PanelCaptureScreenState extends State<Step2PanelCaptureScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Text(
-                'Fluid Levels & Leak Verification',
+                isEv
+                    ? 'EV Fluids, Inverter Coolant & HV SoC'
+                    : 'Fluid Levels & Leak Verification',
                 style: theme.textTheme.titleSmall?.copyWith(
                   fontWeight: FontWeight.w700,
                   color: theme.colorScheme.primary,
@@ -1084,13 +1211,15 @@ class _Step2PanelCaptureScreenState extends State<Step2PanelCaptureScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Mark each fluid level as Normal, Low, Abnormal, or N/A and flag any visible leak.',
+                isEv
+                    ? 'Engine oil, steering oil & clutch oil are excluded for EV. Verify HV coolant, brake fluid, wiper water & battery SoC.'
+                    : 'Mark each fluid level as Normal, Low, Abnormal, or N/A and flag any visible leak.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
               const SizedBox(height: 10),
-              ...widget.state.fluidChecks.map((fluid) {
+              ...activeFluids.map((fluid) {
                 return Container(
                   margin: const EdgeInsets.only(bottom: 10),
                   padding: const EdgeInsets.all(10),
@@ -1112,7 +1241,7 @@ class _Step2PanelCaptureScreenState extends State<Step2PanelCaptureScreen> {
                         children: <Widget>[
                           Expanded(
                             child: Text(
-                              fluid.label,
+                              fluid.displayLabelFor(widget.state.powertrain),
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 fontWeight: FontWeight.w600,
                               ),
@@ -1172,7 +1301,7 @@ class _Step2PanelCaptureScreenState extends State<Step2PanelCaptureScreen> {
         ),
       ),
 
-      // Engine, Noise, Vibrations, Missing, Clutch, Gears & Brakes
+      // Powertrain-specific & Common Chassis Checks
       ...groupedMech.entries.map((entry) {
         return Card(
           margin: const EdgeInsets.only(bottom: 12),
@@ -1261,7 +1390,11 @@ class _Step2PanelCaptureScreenState extends State<Step2PanelCaptureScreen> {
                                       tag.contains('Smooth') ||
                                       tag.contains('Dry') ||
                                       tag.contains('No Misfire') ||
-                                      tag.contains('Firm');
+                                      tag.contains('Firm') ||
+                                      tag.contains('Clean') ||
+                                      tag.contains('Silent') ||
+                                      tag.contains('Tight') ||
+                                      tag.contains('Undamaged');
                                   final isNaTag = tag.startsWith('N/A');
                                   _updateMechanical(
                                     item.copyWith(

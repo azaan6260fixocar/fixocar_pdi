@@ -24,10 +24,12 @@ import {
 import {
   ELECTRICAL_CHECK_ITEMS,
   EXTERIOR_SIDES,
-  FLUID_CHECK_ITEMS,
+  getElectricalLabel,
+  getFluidItemsForPowertrain,
+  getFluidLabel,
+  getMechanicalItemsForPowertrain,
   isElectricalFlagged,
   isFluidFlagged,
-  MECHANICAL_CHECK_ITEMS,
 } from '../data/segmentsConfig';
 import {
   buildUnifiedMlExportPayload,
@@ -258,8 +260,22 @@ export function Step5FinalReport({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <span>Step 5 of 5</span>
-            <span aria-hidden="true">·</span>
-            <span>Final PDI Dossier</span>
+            {intakeState.vehicle.pdiId && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono font-semibold text-slate-800">
+                  {intakeState.vehicle.pdiId}
+                </span>
+              </>
+            )}
+            {intakeState.vehicle.customerId && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono text-slate-600">
+                  {intakeState.vehicle.customerId}
+                </span>
+              </>
+            )}
             <span aria-hidden="true">·</span>
             <span className="font-mono text-slate-600">
               {intakeState.vehicle.vinNumber}
@@ -534,14 +550,30 @@ export function Step5FinalReport({
           {/* Vehicle Metadata */}
           <div className="lg:col-span-5">
             <dl className="divide-y divide-slate-100 text-sm">
+              {intakeState.vehicle.pdiId && (
+                <div className="py-2 flex justify-between gap-4">
+                  <dt className="text-slate-500">PDI ID / Customer ID</dt>
+                  <dd className="font-mono font-semibold text-slate-900 text-right">
+                    {intakeState.vehicle.pdiId} · {intakeState.vehicle.customerId || '—'}
+                  </dd>
+                </div>
+              )}
               <div className="py-2 flex justify-between gap-4">
                 <dt className="text-slate-500">Customer</dt>
                 <dd className="font-medium text-slate-900 text-right">
                   {intakeState.vehicle.customerName}
                 </dd>
               </div>
+              {intakeState.vehicle.customerEmail && (
+                <div className="py-2 flex justify-between gap-4">
+                  <dt className="text-slate-500">Email ID</dt>
+                  <dd className="text-slate-900 text-right break-all">
+                    {intakeState.vehicle.customerEmail}
+                  </dd>
+                </div>
+              )}
               <div className="py-2 flex justify-between gap-4">
-                <dt className="text-slate-500">WhatsApp</dt>
+                <dt className="text-slate-500">Phone / WhatsApp</dt>
                 <dd className="font-mono tabular-nums text-slate-900 text-right">
                   {intakeState.vehicle.whatsappNumber}
                 </dd>
@@ -836,7 +868,9 @@ export function Step5FinalReport({
                   const rec = segmentsState.electricals[item.id];
                   return (
                     <li key={item.id} className="text-red-800">
-                      <span className="font-semibold">{item.label}</span>
+                      <span className="font-semibold">
+                        {getElectricalLabel(item, intakeState.vehicle.powertrain)}
+                      </span>
                       {rec?.note ? ` — ${rec.note}` : ''}
                     </li>
                   );
@@ -846,12 +880,14 @@ export function Step5FinalReport({
           </div>
         </section>
 
-        {/* Mechanical, Fluid Levels, Leaks, Engine, Clutch & Brakes */}
+        {/* Powertrain-Adaptive Mechanical / EV Drivetrain, Fluids & Common Chassis */}
         <section className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
           <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
             <div>
               <h2 className="text-base font-semibold text-slate-900">
-                02C. Mechanical, Fluid Levels, Leaks &amp; Brakes
+                {intakeState.vehicle.powertrain === 'EV'
+                  ? '02C. EV Drivetrain, Thermal Fluids & Common Chassis'
+                  : '02C. Mechanical, Fluid Levels, Leaks & Chassis'}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
                 {evaluation.counts.fluidIssues} fluid/leak alerts ·{' '}
@@ -868,7 +904,7 @@ export function Step5FinalReport({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-            {FLUID_CHECK_ITEMS.map((f) => {
+            {getFluidItemsForPowertrain(intakeState.vehicle.powertrain).map((f) => {
               const rec = segmentsState.fluids[f.id];
               const flagged = isFluidFlagged(rec);
               return (
@@ -880,7 +916,9 @@ export function Step5FinalReport({
                       : 'border-slate-200 bg-slate-50/50'
                   }`}
                 >
-                  <span className="text-slate-700 truncate">{f.label}</span>
+                  <span className="text-slate-700 truncate">
+                    {getFluidLabel(f, intakeState.vehicle.powertrain)}
+                  </span>
                   <span
                     className={`font-semibold shrink-0 ${
                       rec?.leakNoted
@@ -902,10 +940,12 @@ export function Step5FinalReport({
 
           <div className="pt-2 border-t border-slate-100">
             <div className="text-xs font-semibold text-slate-700 mb-2">
-              Engine, NVH, Clutch, Gearbox &amp; Brakes Observations
+              {intakeState.vehicle.powertrain === 'EV'
+                ? 'EV High-Voltage, Suspension, Steering & Brakes Observations'
+                : 'Engine, NVH, Clutch, Gearbox, Suspension & Brakes Observations'}
             </div>
             <ul className="space-y-1.5 text-xs">
-              {MECHANICAL_CHECK_ITEMS.map((m) => {
+              {getMechanicalItemsForPowertrain(intakeState.vehicle.powertrain).map((m) => {
                 const rec = segmentsState.mechanical[m.id];
                 if (!rec || (rec.status === 'Pending' && !rec.conditionTag && !rec.note)) {
                   return null;

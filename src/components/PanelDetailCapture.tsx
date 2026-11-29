@@ -33,6 +33,10 @@ import {
 import { PanelStatusBadge } from './PanelChecklistSidebar';
 import { ImperfectionAnnotator } from './ImperfectionAnnotator';
 import { ImperfectionBottomSheet } from './ImperfectionBottomSheet';
+import {
+  CameraCaptureModal,
+  CapturedCameraFrame,
+} from './CameraCaptureModal';
 
 interface PanelDetailCaptureProps {
   panel: PanelDefinition;
@@ -92,6 +96,7 @@ export function PanelDetailCapture({
   const [recordingSec, setRecordingSec] = useState(0);
   const [cleanBlockedHint, setCleanBlockedHint] = useState(false);
   const [previewVideo, setPreviewVideo] = useState<PanelVideoCapture | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
 
   // Tap-to-mark bottom sheet state
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -150,22 +155,21 @@ export function PanelDetailCapture({
     : [];
 
   const handleCaptureStillPhoto = () => {
-    const now = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const stamp = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-    const code = `P${String(panel.order).padStart(2, '0')}`;
-    const slug = panel.id.toUpperCase().replace(/-/g, '_');
-    const fileName = `${code}_${slug}_${stamp}.jpg`;
+    setCameraOpen(true);
+  };
+
+  const handleCameraFrame = (frame: CapturedCameraFrame) => {
     const newPhoto: PanelPhotoCapture = {
       id: `photo-${panel.id}-${Date.now()}`,
-      localPath: `/storage/emulated/0/DCIM/BayCheckPDI/${fileName}`,
-      fileName,
-      previewUrl: getSampleImageForPanel(panel, powertrain),
-      capturedAt: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      source: 'camera_capture',
+      localPath: frame.localPath,
+      fileName: frame.fileName,
+      previewUrl: frame.dataUrl,
+      capturedAt: frame.capturedAt,
+      source: frame.source,
     };
     onAddPhoto(panel.id, newPhoto);
     setActivePhotoId(newPhoto.id);
+    setCameraOpen(false);
   };
 
   const handleUploadStillPhoto = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -685,6 +689,15 @@ export function PanelDetailCapture({
           </div>
         </div>
       )}
+      {/* Live Camera Capture Modal */}
+      <CameraCaptureModal
+        open={cameraOpen}
+        title={`Capture ${panelLabel}`}
+        subtitle={framingGuidance}
+        filePrefix={`P${String(panel.order).padStart(2, '0')}_${panel.id}`}
+        onCapture={handleCameraFrame}
+        onClose={() => setCameraOpen(false)}
+      />
     </section>
   );
 }

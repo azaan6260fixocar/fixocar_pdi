@@ -18,28 +18,32 @@ export const EXTERIOR_SIDES: ExteriorSideMeta[] = [
     id: 'left',
     label: 'Left Side Photo',
     shortLabel: 'Left Side',
-    guidance: 'Full left profile checking fender-to-door-to-quarter paint tone continuity.',
+    guidance:
+      'Full left profile checking fender-to-door-to-quarter paint tone continuity.',
     sampleUrl: PANEL_SAMPLE_IMAGES.side,
   },
   {
     id: 'right',
     label: 'Right Side Photo',
     shortLabel: 'Right Side',
-    guidance: 'Full right profile under even daylight to spot shade or metallic flake shift.',
+    guidance:
+      'Full right profile under even daylight to spot shade or metallic flake shift.',
     sampleUrl: PANEL_SAMPLE_IMAGES.side,
   },
   {
     id: 'front',
     label: 'Front Photo',
     shortLabel: 'Front',
-    guidance: 'Dead-center front elevation comparing bumper-to-bonnet and fender paint match.',
+    guidance:
+      'Dead-center front elevation comparing bumper-to-bonnet and fender paint match.',
     sampleUrl: PANEL_SAMPLE_IMAGES.front,
   },
   {
     id: 'rear',
     label: 'Rear Photo',
     shortLabel: 'Rear',
-    guidance: 'Full rear view comparing bumper, tailgate, and left/right quarter panel tones.',
+    guidance:
+      'Full rear view comparing bumper, tailgate, and left/right quarter panel tones.',
     sampleUrl: PANEL_SAMPLE_IMAGES.rear,
   },
 ];
@@ -68,7 +72,9 @@ export interface ElectricalCheckDefinition {
     | 'Steering & Power Windows'
     | 'Central Locking & Openers';
   label: string;
+  evLabel?: string;
   detail: string;
+  evDetail?: string;
   supportsDirections?: boolean;
 }
 
@@ -98,13 +104,15 @@ export const ELECTRICAL_CHECK_ITEMS: ElectricalCheckDefinition[] = [
     id: 'turn_signals_hazards',
     group: 'Exterior Lights & Horn',
     label: 'Turn Signals / Indicators & Hazard Lights',
-    detail: 'Check front, fender/ORVM repeater, rear indicators, and 4-way hazard flashers.',
+    detail:
+      'Check front, fender/ORVM repeater, rear indicators, and 4-way hazard flashers.',
   },
   {
     id: 'tail_brake_reverse',
     group: 'Exterior Lights & Horn',
     label: 'Tail Lamps, Brake Lights & Reverse Lamp',
-    detail: 'Check tail illumination, high-mount stop lamp, brake lights, and reverse light.',
+    detail:
+      'Check tail illumination, high-mount stop lamp, brake lights, and reverse light.',
   },
   {
     id: 'horn',
@@ -146,19 +154,25 @@ export const ELECTRICAL_CHECK_ITEMS: ElectricalCheckDefinition[] = [
     id: 'reverse_parking_sensors',
     group: 'Sensors, Infotainment & Starting',
     label: 'Reverse Parking Sensors & Camera',
-    detail: 'Verify rear PDC audible alert zones, camera clarity, and dynamic guidelines.',
+    detail:
+      'Verify rear PDC audible alert zones, camera clarity, and dynamic guidelines.',
   },
   {
     id: 'infotainment_system',
     group: 'Sensors, Infotainment & Starting',
     label: 'Infotainment System & Speakers',
-    detail: 'Check touchscreen latency, Bluetooth/CarPlay/Android Auto, USB ports, and speaker balance.',
+    detail:
+      'Check touchscreen latency, Bluetooth/CarPlay/Android Auto, USB ports, and speaker balance.',
   },
   {
     id: 'vehicle_starting',
     group: 'Sensors, Infotainment & Starting',
-    label: 'Vehicle Starting / Ignition (or EV Ready)',
-    detail: 'Confirm crisp starter cranking (or instant EV Ready state) with zero warning lights.',
+    label: 'Vehicle Starting / Ignition Crank',
+    evLabel: 'EV Power-On & Ready State',
+    detail:
+      'Confirm crisp starter cranking with zero dashboard check-engine warnings.',
+    evDetail:
+      'Confirm instant EV READY state, HV contactor click, and zero HV isolation warnings.',
   },
 
   // Steering & Power Windows
@@ -166,25 +180,29 @@ export const ELECTRICAL_CHECK_ITEMS: ElectricalCheckDefinition[] = [
     id: 'steering_function',
     group: 'Steering & Power Windows',
     label: 'Steering Feel, Centering & Lock',
-    detail: 'Verify lock-to-lock smoothness, tilt/telescopic clamp, and steering lock.',
+    detail:
+      'Verify lock-to-lock smoothness, tilt/telescopic clamp, and steering lock.',
   },
   {
     id: 'steering_control_buttons',
     group: 'Steering & Power Windows',
     label: 'Steering Mounted Control Buttons',
-    detail: 'Test volume, track, voice/call, MID scroll, and cruise control buttons.',
+    detail:
+      'Test volume, track, voice/call, MID scroll, and cruise / regen paddle controls.',
   },
   {
     id: 'power_windows_master',
     group: 'Steering & Power Windows',
     label: 'Power Windows — Master Driver Switch',
-    detail: 'Operate all 4 windows, auto up/down anti-pinch, and child window lock.',
+    detail:
+      'Operate all 4 windows, auto up/down anti-pinch, and child window lock.',
   },
   {
     id: 'power_windows_local',
     group: 'Steering & Power Windows',
     label: 'Power Windows — Local Door Switches',
-    detail: 'Verify each passenger door switch raises and lowers smoothly without glass rattle.',
+    detail:
+      'Verify each passenger door switch raises and lowers smoothly without glass rattle.',
   },
 
   // Central Locking & Openers
@@ -192,144 +210,303 @@ export const ELECTRICAL_CHECK_ITEMS: ElectricalCheckDefinition[] = [
     id: 'central_lock_remote',
     group: 'Central Locking & Openers',
     label: 'Central Lock — Remote Key Fob',
-    detail: 'Test Lock, Unlock, smart request sensor, and spare key fob response.',
+    detail:
+      'Test Lock, Unlock, smart request sensor, and spare key fob response.',
   },
   {
     id: 'central_lock_manual',
     group: 'Central Locking & Openers',
     label: 'Central Lock — Manual Physical Key',
-    detail: 'Insert physical key blade into driver door cylinder and confirm mechanical lock/unlock.',
+    detail:
+      'Insert physical key blade into driver door cylinder and confirm mechanical lock/unlock.',
   },
   {
     id: 'lid_opener',
     group: 'Central Locking & Openers',
-    label: 'Fuel Lid / Charging Flap Opener',
+    label: 'Fuel Lid Opener',
+    evLabel: 'Charging Flap Opener & Release',
     detail: 'Test interior pull lever / push-release latch and confirm flush closing.',
+    evDetail:
+      'Test charging flap release, locking pin, and weather-sealed flush closure.',
   },
   {
     id: 'dicky_opener',
     group: 'Central Locking & Openers',
     label: 'Dicky / Boot / Tailgate Opener',
-    detail: 'Test cabin lever, remote key boot release, exterior button, and hydraulic struts.',
+    detail:
+      'Test cabin lever, remote key boot release, exterior button, and hydraulic struts.',
   },
   {
     id: 'bonnet_opener',
     group: 'Central Locking & Openers',
     label: 'Bonnet / Hood Opener & Safety Catch',
-    detail: 'Verify interior release pull, secondary safety latch, prop rod/struts, and flush shut.',
+    evLabel: 'Frunk / Bonnet Opener & Safety Catch',
+    detail:
+      'Verify interior release pull, secondary safety latch, prop rod/struts, and flush shut.',
   },
 ];
 
 export interface FluidCheckDefinition {
   id: string;
   label: string;
+  evLabel?: string;
   guidance: string;
-  evOptional?: boolean;
+  evGuidance?: string;
+  powertrains: PowertrainType[]; // Explicitly scopes EV vs ICE/AMT!
 }
 
 export const FLUID_CHECK_ITEMS: FluidCheckDefinition[] = [
   {
     id: 'engine_oil',
     label: 'Engine Oil Level',
-    guidance: 'Check dipstick between MIN/MAX marks and inspect oil clarity (mark N/A on EV).',
-    evOptional: true,
+    guidance:
+      'Check dipstick between MIN/MAX marks and inspect oil clarity (ICE / AMT only).',
+    powertrains: ['ICE', 'AMT'],
   },
   {
     id: 'coolant',
-    label: 'Coolant Level',
-    guidance: 'Verify engine / HV battery & inverter coolant reservoir is between MIN and MAX.',
+    label: 'Engine Coolant Level',
+    evLabel: 'HV Battery & Inverter Coolant Level',
+    guidance: 'Verify radiator / expansion reservoir is between MIN and MAX cold.',
+    evGuidance:
+      'Verify HV battery & power-electronics thermal coolant reservoir is between MIN and MAX.',
+    powertrains: ['ICE', 'AMT', 'EV'],
   },
   {
     id: 'fuel_level',
-    label: 'Fuel Level / Battery SoC',
-    guidance: 'Note current tank level (or EV State of Charge %) at yard handover.',
+    label: 'Fuel Level',
+    evLabel: 'HV Battery State of Charge (SoC %)',
+    guidance: 'Note fuel tank level at yard handover.',
+    evGuidance:
+      'Verify HV battery SoC % (recommended >= 60% at handover) and estimated range readout.',
+    powertrains: ['ICE', 'AMT', 'EV'],
   },
   {
     id: 'brake_oil',
     label: 'Brake Oil / Fluid Level',
     guidance: 'Verify DOT3/DOT4 reservoir level at MAX line and clear amber colour.',
+    powertrains: ['ICE', 'AMT', 'EV'],
   },
   {
     id: 'steering_oil',
-    label: 'Steering Oil Level (if applicable)',
-    guidance: 'Check hydraulic power steering reservoir; mark N/A for Electric Power Steering (EPS).',
+    label: 'Steering Oil Level (if hydraulic)',
+    guidance:
+      'Check hydraulic power steering reservoir; mark N/A for Electric Power Steering (EPS).',
+    powertrains: ['ICE', 'AMT'],
   },
   {
     id: 'clutch_oil',
-    label: 'Clutch Oil Level (if applicable)',
-    guidance: 'Check hydraulic clutch fluid reservoir; mark N/A for cable clutch, AMT, or EV.',
+    label: 'Clutch Oil / AMT Actuator Fluid Level',
+    guidance:
+      'Check hydraulic clutch or AMT actuator reservoir; mark N/A if cable-operated.',
+    powertrains: ['ICE', 'AMT'],
   },
   {
     id: 'wiper_water',
     label: 'Wiper Washer Water Level',
-    guidance: 'Verify windshield washer reservoir level and front/rear spray nozzle aim.',
+    guidance:
+      'Verify windshield washer reservoir level and front/rear spray nozzle aim.',
+    powertrains: ['ICE', 'AMT', 'EV'],
   },
 ];
 
 export interface MechanicalCheckDefinition {
   id: string;
-  group: 'Engine, Leaks & NVH' | 'Clutch, Gearbox & Brakes';
+  group:
+    | 'Engine, Leaks & NVH'
+    | 'EV High-Voltage & Drivetrain'
+    | 'Clutch & Gearbox'
+    | 'Common Chassis: Suspension, Steering & Brakes';
   label: string;
   detail: string;
   quickTags: string[];
+  powertrains: PowertrainType[];
+  isMajorOnIssue?: boolean;
 }
 
-export const MECHANICAL_CHECK_GROUPS: MechanicalCheckDefinition['group'][] = [
-  'Engine, Leaks & NVH',
-  'Clutch, Gearbox & Brakes',
-];
-
 export const MECHANICAL_CHECK_ITEMS: MechanicalCheckDefinition[] = [
-  {
-    id: 'fluid_leaks',
-    group: 'Engine, Leaks & NVH',
-    label: 'Visible Fluid Leaks (Engine Bay & Underbody)',
-    detail: 'Inspect valve cover, sump pan, coolant hoses, brake lines, and ground beneath car.',
-    quickTags: ['Dry / Clean', 'Oil Seepage', 'Coolant Drip', 'Brake / Clutch Wetness'],
-  },
+  // --- ICE / AMT ONLY: Combustion Engine & Transmission ---
   {
     id: 'engine_noise',
     group: 'Engine, Leaks & NVH',
-    label: 'Engine / Powertrain Abnormal Noise',
-    detail: 'Listen at cold start, warm idle, and 2,500 RPM for belt chirp, tappet tick, or whine.',
-    quickTags: ['Quiet / Normal', 'Belt Squeal', 'Tappet / Knock', 'Bearing / Motor Whine'],
-  },
-  {
-    id: 'engine_vibrations',
-    group: 'Engine, Leaks & NVH',
-    label: 'Engine & Cabin Vibrations',
-    detail: 'Check steering wheel, floorboard, gear lever, and engine mounts at idle with AC on/off.',
-    quickTags: ['Smooth', 'Mild Idle Shake', 'Harsh Mount Vibration', 'Steering Buzz'],
+    label: 'Engine Abnormal Noise (Cold Start & 2,500 RPM)',
+    detail:
+      'Listen for belt chirp, tappet tick, injector clatter, or bearing whine.',
+    quickTags: ['Quiet / Normal', 'Belt Squeal', 'Tappet / Knock', 'Bearing Whine'],
+    powertrains: ['ICE', 'AMT'],
   },
   {
     id: 'engine_missing',
     group: 'Engine, Leaks & NVH',
     label: 'Engine Missing / Misfire / Rough Idle',
-    detail: 'Confirm steady RPM needle without stumble, misfire, or throttle hesitation (N/A on EV).',
-    quickTags: ['No Misfire', 'Rough Cold Idle', 'Throttle Hesitation', 'N/A (EV)'],
+    detail:
+      'Confirm steady RPM needle without stumble, misfire, or throttle hesitation.',
+    quickTags: ['No Misfire', 'Rough Cold Idle', 'Throttle Hesitation'],
+    powertrains: ['ICE', 'AMT'],
+    isMajorOnIssue: true,
   },
   {
     id: 'clutch_feel',
-    group: 'Clutch, Gearbox & Brakes',
-    label: 'Clutch Feel & Bite Point',
-    detail: 'Check pedal weight, progressive engagement, return spring, and zero judder (N/A on EV/AT).',
-    quickTags: ['Light / Normal', 'Hard Pedal', 'Spongy', 'High Bite / Judder', 'N/A (Auto/EV)'],
+    group: 'Clutch & Gearbox',
+    label: 'Clutch Pedal Feel & Bite Point',
+    detail:
+      'Check pedal weight, progressive engagement, return spring, and zero judder (mark N/A on AMT/AT).',
+    quickTags: ['Light / Normal', 'Hard Pedal', 'Spongy', 'High Bite / Judder', 'N/A (AMT/AT)'],
+    powertrains: ['ICE', 'AMT'],
   },
   {
     id: 'gear_shifting',
-    group: 'Clutch, Gearbox & Brakes',
+    group: 'Clutch & Gearbox',
     label: 'Gear Shifting / Transmission Engagement',
-    detail: 'Cycle all forward gears and reverse (or D/N/R selector) checking smoothness and synchro feel.',
-    quickTags: ['Crisp / Smooth', 'Notchy 1st/2nd', 'Hard Reverse', 'AMT / Selector Jerk'],
+    detail:
+      'Cycle all forward gears and reverse (or AMT D/N/R creep) checking smoothness and synchro feel.',
+    quickTags: ['Crisp / Smooth', 'Notchy 1st/2nd', 'Hard Reverse', 'AMT Shift Jerk'],
+    powertrains: ['ICE', 'AMT'],
+  },
+
+  // --- EV ONLY: High-Voltage Battery, Charging & Electric Drive ---
+  {
+    id: 'ev_hv_skid_plate',
+    group: 'EV High-Voltage & Drivetrain',
+    label: 'Underbody HV Battery Pack & Skid Plate',
+    detail:
+      'Visual underbody check for transit scrapes, dents, loose fasteners, or punctured tray shielding.',
+    quickTags: ['Intact / Clean', 'Minor Scrape', 'Deep Gouge / Dent', 'Loose Fastener'],
+    powertrains: ['EV'],
+    isMajorOnIssue: true,
+  },
+  {
+    id: 'ev_charging_port_ac_dc',
+    group: 'EV High-Voltage & Drivetrain',
+    label: 'Charging Port (AC / DC CCS2), Pins & Lock Actuator',
+    detail:
+      'Inspect charge pins, dust caps, gun lock pin, and test portable AC/DC handshake if available.',
+    quickTags: ['Clean & Locks', 'Damaged Cap / Seal', 'Lock Pin Issue', 'Charge Fault'],
+    powertrains: ['EV'],
+    isMajorOnIssue: true,
+  },
+  {
+    id: 'ev_hv_harness_inverter',
+    group: 'EV High-Voltage & Drivetrain',
+    label: 'HV Orange Loom Routing & Inverter Bay (Visual Only)',
+    detail:
+      'Non-intrusive check of orange HV conduit clips, sealing grommets, and dry thermal lines.',
+    quickTags: ['Properly Routed', 'Loose Clip', 'Damaged Loom', 'Thermal Line Wet'],
+    powertrains: ['EV'],
+    isMajorOnIssue: true,
+  },
+  {
+    id: 'ev_motor_noise_regen',
+    group: 'EV High-Voltage & Drivetrain',
+    label: 'Electric Motor Pull, Drive Selector (D/N/R) & Regen Braking',
+    detail:
+      'Check silent linear torque delivery, smooth regen level switching, and clean D/N/R shift.',
+    quickTags: ['Silent & Smooth', 'High-Pitch Motor Whine', 'Regen Jerk', 'Selector Lag'],
+    powertrains: ['EV'],
+  },
+
+  // --- COMMON CHASSIS & MECHANICS (EV + ICE + AMT) ---
+  {
+    id: 'fluid_leaks',
+    group: 'Common Chassis: Suspension, Steering & Brakes',
+    label: 'Visible Fluid Leaks (Bay & Underbody)',
+    detail:
+      'Inspect hoses, brake lines, coolant circuit, dampers, and ground beneath car for seepage.',
+    quickTags: ['Dry / Clean', 'Coolant Drip', 'Brake Fluid Wetness', 'Oil / Grease Seepage'],
+    powertrains: ['ICE', 'AMT', 'EV'],
+    isMajorOnIssue: true,
+  },
+  {
+    id: 'engine_vibrations',
+    group: 'Common Chassis: Suspension, Steering & Brakes',
+    label: 'Cabin & Drivetrain Vibrations (NVH)',
+    detail:
+      'Check steering wheel, floorboard, seats, and mounts under AC load and low-speed roll.',
+    quickTags: ['Smooth', 'Mild Shake', 'Steering Buzz', 'Harsh Mount Vibration'],
+    powertrains: ['ICE', 'AMT', 'EV'],
+  },
+  {
+    id: 'suspension_steering_mech',
+    group: 'Common Chassis: Suspension, Steering & Brakes',
+    label: 'Suspension Struts, Bushings & Steering Rack Play',
+    detail:
+      'Bounce-test corners, inspect shock seals/boots, wheel arch clearances, and rack play.',
+    quickTags: ['Firm & Tight', 'Damper Weep', 'Steering Play / Clunk', 'Uneven Ride Height'],
+    powertrains: ['ICE', 'AMT', 'EV'],
+    isMajorOnIssue: true,
   },
   {
     id: 'brakes_condition',
-    group: 'Clutch, Gearbox & Brakes',
-    label: 'Brakes Condition (Pedal, Discs & Handbrake)',
-    detail: 'Verify firm pedal bite, rust-free disc surface, zero squeal, and solid handbrake/EPB hold.',
-    quickTags: ['Firm Bite', 'Spongy Pedal', 'Squeal / Scrape', 'Weak Handbrake'],
+    group: 'Common Chassis: Suspension, Steering & Brakes',
+    label: 'Brakes Condition (Pedal Bite, Discs & Handbrake / EPB)',
+    detail:
+      'Verify firm progressive pedal bite, clean disc surfaces, zero scrape, and solid handbrake/EPB hold.',
+    quickTags: ['Firm Bite', 'Spongy Pedal', 'Squeal / Scrape', 'Weak Handbrake / EPB'],
+    powertrains: ['ICE', 'AMT', 'EV'],
+    isMajorOnIssue: true,
   },
 ];
+
+export function getFluidItemsForPowertrain(
+  powertrain: PowertrainType
+): FluidCheckDefinition[] {
+  return FLUID_CHECK_ITEMS.filter((item) =>
+    item.powertrains.includes(powertrain)
+  );
+}
+
+export function getFluidLabel(
+  item: FluidCheckDefinition,
+  powertrain: PowertrainType
+): string {
+  return powertrain === 'EV' && item.evLabel ? item.evLabel : item.label;
+}
+
+export function getFluidGuidance(
+  item: FluidCheckDefinition,
+  powertrain: PowertrainType
+): string {
+  return powertrain === 'EV' && item.evGuidance
+    ? item.evGuidance
+    : item.guidance;
+}
+
+export function getElectricalLabel(
+  item: ElectricalCheckDefinition,
+  powertrain: PowertrainType
+): string {
+  return powertrain === 'EV' && item.evLabel ? item.evLabel : item.label;
+}
+
+export function getElectricalDetail(
+  item: ElectricalCheckDefinition,
+  powertrain: PowertrainType
+): string {
+  return powertrain === 'EV' && item.evDetail ? item.evDetail : item.detail;
+}
+
+export function getMechanicalItemsForPowertrain(
+  powertrain: PowertrainType
+): MechanicalCheckDefinition[] {
+  return MECHANICAL_CHECK_ITEMS.filter((item) =>
+    item.powertrains.includes(powertrain)
+  );
+}
+
+export function getMechanicalGroupsForPowertrain(
+  powertrain: PowertrainType
+): MechanicalCheckDefinition['group'][] {
+  const active = getMechanicalItemsForPowertrain(powertrain);
+  const seen = new Set<MechanicalCheckDefinition['group']>();
+  const groups: MechanicalCheckDefinition['group'][] = [];
+  for (const item of active) {
+    if (!seen.has(item.group)) {
+      seen.add(item.group);
+      groups.push(item.group);
+    }
+  }
+  return groups;
+}
 
 export function createInitialSegmentsState(): InspectionSegmentsState {
   const sides = {} as InspectionSegmentsState['sides'];
@@ -383,7 +560,6 @@ export function createSampleSegmentsState(
   const base = createInitialSegmentsState();
   const isEv = powertrain === 'EV';
 
-  // Attach all 4 side overview photos, with a realistic colour mismatch flag on Front
   for (const side of EXTERIOR_SIDES) {
     base.sides[side.id] = {
       side: side.id,
@@ -402,7 +578,6 @@ export function createSampleSegmentsState(
     };
   }
 
-  // Mark electricals mostly OK with 1 realistic ORVM direction issue
   for (const item of ELECTRICAL_CHECK_ITEMS) {
     base.electricals[item.id] = {
       id: item.id,
@@ -422,42 +597,46 @@ export function createSampleSegmentsState(
     };
   }
 
-  // Fluids tailored to EV vs ICE/AMT
-  base.fluids.engine_oil = {
-    id: 'engine_oil',
-    level: isEv ? 'N/A' : 'Normal',
-    leakNoted: false,
-    note: isEv ? 'EV powertrain — no engine oil.' : 'Clean amber at MAX dot.',
-  };
+  // Fluids tailored strictly to active powertrain
+  if (!isEv) {
+    base.fluids.engine_oil = {
+      id: 'engine_oil',
+      level: 'Normal',
+      leakNoted: false,
+      note: 'Clean amber at MAX dot.',
+    };
+    base.fluids.steering_oil = {
+      id: 'steering_oil',
+      level: 'N/A',
+      leakNoted: false,
+      note: 'Electric Power Steering (EPS).',
+    };
+    base.fluids.clutch_oil = {
+      id: 'clutch_oil',
+      level: powertrain === 'ICE' ? 'Normal' : 'N/A',
+      leakNoted: false,
+      note: powertrain === 'ICE' ? '' : 'AMT actuator sealed.',
+    };
+  }
   base.fluids.coolant = {
     id: 'coolant',
     level: 'Normal',
     leakNoted: false,
-    note: 'Between MIN/MAX cold.',
+    note: isEv ? 'HV battery & inverter coolant at MAX.' : 'Between MIN/MAX cold.',
   };
   base.fluids.fuel_level = {
     id: 'fuel_level',
     level: 'Low',
     leakNoted: false,
-    note: isEv ? '28% SoC at yard — request top-up before delivery.' : 'Reserve fuel light on at yard.',
+    note: isEv
+      ? '34% SoC at yard — request 80% top-up before delivery.'
+      : 'Reserve fuel light on at yard.',
   };
   base.fluids.brake_oil = {
     id: 'brake_oil',
     level: 'Normal',
     leakNoted: false,
     note: '',
-  };
-  base.fluids.steering_oil = {
-    id: 'steering_oil',
-    level: 'N/A',
-    leakNoted: false,
-    note: 'Electric Power Steering (EPS).',
-  };
-  base.fluids.clutch_oil = {
-    id: 'clutch_oil',
-    level: powertrain === 'ICE' ? 'Normal' : 'N/A',
-    leakNoted: false,
-    note: powertrain === 'ICE' ? '' : `${powertrain} — no hydraulic clutch reservoir.`,
   };
   base.fluids.wiper_water = {
     id: 'wiper_water',
@@ -466,18 +645,65 @@ export function createSampleSegmentsState(
     note: 'Reservoir nearly empty; dealer to top up.',
   };
 
-  // Mechanical checks
+  // Mechanical tailored to active powertrain
+  if (isEv) {
+    base.mechanical.ev_hv_skid_plate = {
+      id: 'ev_hv_skid_plate',
+      status: 'OK',
+      conditionTag: 'Intact / Clean',
+      note: 'No underbody battery scrapes.',
+    };
+    base.mechanical.ev_charging_port_ac_dc = {
+      id: 'ev_charging_port_ac_dc',
+      status: 'OK',
+      conditionTag: 'Clean & Locks',
+      note: 'CCS2 pins and locking actuator verified.',
+    };
+    base.mechanical.ev_hv_harness_inverter = {
+      id: 'ev_hv_harness_inverter',
+      status: 'OK',
+      conditionTag: 'Properly Routed',
+      note: 'All orange HV looms clipped cleanly.',
+    };
+    base.mechanical.ev_motor_noise_regen = {
+      id: 'ev_motor_noise_regen',
+      status: 'OK',
+      conditionTag: 'Silent & Smooth',
+      note: 'Smooth regen transitions across levels 1–3.',
+    };
+  } else {
+    base.mechanical.engine_noise = {
+      id: 'engine_noise',
+      status: 'OK',
+      conditionTag: 'Quiet / Normal',
+      note: '',
+    };
+    base.mechanical.engine_missing = {
+      id: 'engine_missing',
+      status: 'OK',
+      conditionTag: 'No Misfire',
+      note: '',
+    };
+    base.mechanical.clutch_feel = {
+      id: 'clutch_feel',
+      status: powertrain === 'ICE' ? 'OK' : 'N/A',
+      conditionTag: powertrain === 'ICE' ? 'Light / Normal' : 'N/A (AMT/AT)',
+      note: '',
+    };
+    base.mechanical.gear_shifting = {
+      id: 'gear_shifting',
+      status: 'OK',
+      conditionTag: 'Crisp / Smooth',
+      note: '',
+    };
+  }
+
+  // Common chassis items
   base.mechanical.fluid_leaks = {
     id: 'fluid_leaks',
     status: 'OK',
     conditionTag: 'Dry / Clean',
-    note: 'Engine bay and underbody completely dry.',
-  };
-  base.mechanical.engine_noise = {
-    id: 'engine_noise',
-    status: 'OK',
-    conditionTag: 'Quiet / Normal',
-    note: '',
+    note: 'Underbody and bay completely dry.',
   };
   base.mechanical.engine_vibrations = {
     id: 'engine_vibrations',
@@ -485,23 +711,11 @@ export function createSampleSegmentsState(
     conditionTag: 'Smooth',
     note: '',
   };
-  base.mechanical.engine_missing = {
-    id: 'engine_missing',
-    status: isEv ? 'N/A' : 'OK',
-    conditionTag: isEv ? 'N/A (EV)' : 'No Misfire',
-    note: '',
-  };
-  base.mechanical.clutch_feel = {
-    id: 'clutch_feel',
-    status: powertrain === 'ICE' ? 'OK' : 'N/A',
-    conditionTag: powertrain === 'ICE' ? 'Light / Normal' : 'N/A (Auto/EV)',
-    note: '',
-  };
-  base.mechanical.gear_shifting = {
-    id: 'gear_shifting',
+  base.mechanical.suspension_steering_mech = {
+    id: 'suspension_steering_mech',
     status: 'OK',
-    conditionTag: 'Crisp / Smooth',
-    note: '',
+    conditionTag: 'Firm & Tight',
+    note: 'Struts dry; zero rack play.',
   };
   base.mechanical.brakes_condition = {
     id: 'brakes_condition',

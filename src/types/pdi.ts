@@ -7,8 +7,43 @@ export type ToolId =
   | 'batteryTester'
   | 'obd2Scanner';
 
+export interface TechnicianSession {
+  technicianId: string;
+  name: string;
+  email: string;
+  bayZone: string;
+}
+
+export interface CustomerRecord {
+  customerId: string;
+  name: string;
+  email: string;
+  phone: string;
+}
+
+export type PdiRequestStatus = 'Assigned' | 'In Progress' | 'Completed';
+
+export interface PdiRequestRecord {
+  pdiId: string;
+  customer: CustomerRecord;
+  dealershipLocation: string;
+  make: string;
+  model: string;
+  variant: string;
+  color: string;
+  vinNumber: string;
+  odometerKm: string;
+  powertrain: PowertrainType;
+  scheduledSlot: string;
+  status: PdiRequestStatus;
+  priorityNote?: string;
+}
+
 export interface VehicleIntakeData {
+  pdiId: string;
+  customerId: string;
   customerName: string;
+  customerEmail: string;
   whatsappNumber: string;
   inspectionLocation: string;
   make: string;

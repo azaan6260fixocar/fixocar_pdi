@@ -11,6 +11,250 @@ enum PowertrainType {
   const PowertrainType(this.code, this.label);
   final String code;
   final String label;
+
+  static PowertrainType fromCode(String? raw) {
+    switch (raw?.trim().toUpperCase()) {
+      case 'EV':
+        return PowertrainType.ev;
+      case 'AMT':
+        return PowertrainType.amt;
+      default:
+        return PowertrainType.ice;
+    }
+  }
+}
+
+class TechnicianAccount {
+  const TechnicianAccount({
+    required this.technicianId,
+    required this.name,
+    required this.email,
+    required this.bayZone,
+    this.isCloudAuthenticated = false,
+  });
+
+  final String technicianId;
+  final String name;
+  final String email;
+  final String bayZone;
+  final bool isCloudAuthenticated;
+}
+
+class CustomerRecord {
+  const CustomerRecord({
+    required this.customerId,
+    required this.name,
+    required this.email,
+    required this.phone,
+  });
+
+  final String customerId;
+  final String name;
+  final String email;
+  final String phone;
+}
+
+enum PdiRequestStatus {
+  assigned('Assigned'),
+  inProgress('In Progress'),
+  completed('Completed');
+
+  const PdiRequestStatus(this.label);
+  final String label;
+
+  static PdiRequestStatus fromDb(String? raw) {
+    switch (raw?.trim().toLowerCase()) {
+      case 'in_progress':
+      case 'in progress':
+        return PdiRequestStatus.inProgress;
+      case 'completed':
+        return PdiRequestStatus.completed;
+      default:
+        return PdiRequestStatus.assigned;
+    }
+  }
+}
+
+class PdiRequestRecord {
+  const PdiRequestRecord({
+    required this.pdiId,
+    required this.customer,
+    required this.dealershipLocation,
+    required this.make,
+    required this.model,
+    required this.variant,
+    required this.color,
+    required this.odometerKm,
+    required this.vin,
+    required this.powertrain,
+    required this.scheduledSlot,
+    this.status = PdiRequestStatus.assigned,
+    this.priorityNote = '',
+  });
+
+  final String pdiId;
+  final CustomerRecord customer;
+  final String dealershipLocation;
+  final String make;
+  final String model;
+  final String variant;
+  final String color;
+  final String odometerKm;
+  final String vin;
+  final PowertrainType powertrain;
+  final String scheduledSlot;
+  final PdiRequestStatus status;
+  final String priorityNote;
+
+  PdiRequestRecord copyWith({
+    CustomerRecord? customer,
+    PdiRequestStatus? status,
+    PowertrainType? powertrain,
+  }) {
+    return PdiRequestRecord(
+      pdiId: pdiId,
+      customer: customer ?? this.customer,
+      dealershipLocation: dealershipLocation,
+      make: make,
+      model: model,
+      variant: variant,
+      color: color,
+      odometerKm: odometerKm,
+      vin: vin,
+      powertrain: powertrain ?? this.powertrain,
+      scheduledSlot: scheduledSlot,
+      status: status ?? this.status,
+      priorityNote: priorityNote,
+    );
+  }
+
+  static String generateUniquePdiId() {
+    final now = DateTime.now();
+    final tail = (now.millisecondsSinceEpoch % 10000).toString().padLeft(4, '0');
+    return 'PDI-${now.year}-$tail';
+  }
+
+  static String generateUniqueCustomerId() {
+    final now = DateTime.now();
+    final tail =
+        ((now.millisecondsSinceEpoch ~/ 7) % 100000).toString().padLeft(5, '0');
+    return 'CUST-$tail';
+  }
+
+  static PdiRequestRecord fromSupabaseRow(Map<String, dynamic> row) {
+    final custMap = row['pdi_customers'] is Map<String, dynamic>
+        ? row['pdi_customers'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    return PdiRequestRecord(
+      pdiId: (row['pdi_code'] as String?) ?? generateUniquePdiId(),
+      customer: CustomerRecord(
+        customerId:
+            (custMap['customer_code'] as String?) ?? generateUniqueCustomerId(),
+        name: (custMap['full_name'] as String?) ?? 'Customer',
+        email: (custMap['email'] as String?) ?? '',
+        phone: (custMap['phone'] as String?) ?? '',
+      ),
+      dealershipLocation: (row['dealership_or_location'] as String?) ?? '',
+      make: (row['vehicle_make'] as String?) ?? '',
+      model: (row['vehicle_model'] as String?) ?? '',
+      variant: (row['vehicle_variant'] as String?) ?? '',
+      color: (row['vehicle_color'] as String?) ?? '',
+      odometerKm: (row['odometer_km']?.toString()) ?? '0',
+      vin: (row['vehicle_vin'] as String?) ?? '',
+      powertrain: PowertrainType.fromCode(row['powertrain'] as String?),
+      scheduledSlot: (row['scheduled_at'] as String?) ?? 'Today',
+      status: PdiRequestStatus.fromDb(row['status'] as String?),
+      priorityNote: (row['notes'] as String?) ?? '',
+    );
+  }
+
+  static List<PdiRequestRecord> defaultAllottedRequests() =>
+      const <PdiRequestRecord>[
+        PdiRequestRecord(
+          pdiId: 'PDI-2026-4801',
+          customer: CustomerRecord(
+            customerId: 'CUST-10482',
+            name: 'Rohan Deshmukh',
+            email: 'rohan.deshmukh@example.com',
+            phone: '+91 98201 44519',
+          ),
+          dealershipLocation: 'Tata EV Hub · Whitefield Stockyard Bay 3',
+          make: 'Tata',
+          model: 'Nexon.ev',
+          variant: 'Empowered+ LR',
+          color: 'Pristine White Dual-Tone',
+          odometerKm: '19',
+          vin: 'MAT627814PLB90214',
+          powertrain: PowertrainType.ev,
+          scheduledSlot: 'Today · 10:30 AM',
+          status: PdiRequestStatus.assigned,
+          priorityNote:
+              'EV High-Voltage protocol: verify HV skid plate, CCS2 port & inverter coolant.',
+        ),
+        PdiRequestRecord(
+          pdiId: 'PDI-2026-4802',
+          customer: CustomerRecord(
+            customerId: 'CUST-10489',
+            name: 'Ananya Krishnan',
+            email: 'ananya.k@example.com',
+            phone: '+91 98450 77231',
+          ),
+          dealershipLocation: 'Advaith Hyundai · Outer Ring Road Yard',
+          make: 'Hyundai',
+          model: 'Creta',
+          variant: 'SX(O) 1.5 Petrol MT',
+          color: 'Abyss Black Pearl',
+          odometerKm: '26',
+          vin: 'MALC381CLRM441209',
+          powertrain: PowertrainType.ice,
+          scheduledSlot: 'Today · 12:15 PM',
+          status: PdiRequestStatus.assigned,
+          priorityNote:
+              'Customer requested extra check on dark pearl paint shade and clutch bite.',
+        ),
+        PdiRequestRecord(
+          pdiId: 'PDI-2026-4803',
+          customer: CustomerRecord(
+            customerId: 'CUST-10495',
+            name: 'Vikramaditya Nair',
+            email: 'vikram.nair@example.com',
+            phone: '+91 99001 61844',
+          ),
+          dealershipLocation: 'Nexa Stockyard · Electronic City Phase 2',
+          make: 'Maruti Suzuki',
+          model: 'Fronx',
+          variant: 'Alpha 1.2 AGS (AMT)',
+          color: 'Nexa Blue',
+          odometerKm: '31',
+          vin: 'MA3EJKD1S00812457',
+          powertrain: PowertrainType.amt,
+          scheduledSlot: 'Today · 02:30 PM',
+          status: PdiRequestStatus.assigned,
+          priorityNote:
+              'Verify AMT shift creep smoothness and zero actuator seepage.',
+        ),
+        PdiRequestRecord(
+          pdiId: 'PDI-2026-4804',
+          customer: CustomerRecord(
+            customerId: 'CUST-10504',
+            name: 'Meera Subramanian',
+            email: 'meera.subramanian@example.com',
+            phone: '+91 97412 33908',
+          ),
+          dealershipLocation: 'MG EV Experience Yard · Hosur Road',
+          make: 'MG',
+          model: 'Windsor EV',
+          variant: 'Essence Pro',
+          color: 'Turquoise Green',
+          odometerKm: '14',
+          vin: 'MZ7EV412XSM019843',
+          powertrain: PowertrainType.ev,
+          scheduledSlot: 'Today · 04:45 PM',
+          status: PdiRequestStatus.assigned,
+          priorityNote:
+              'Full EV checklist: common brakes/suspension + HV pack & AC/DC lock test.',
+        ),
+      ];
 }
 
 enum PanelStatus {
@@ -108,6 +352,7 @@ class ElectricalCheckItem {
     required this.key,
     required this.group,
     required this.label,
+    this.evLabel,
     this.status = CheckItemStatus.pending,
     this.note = '',
     this.supportsDirections = false,
@@ -120,6 +365,7 @@ class ElectricalCheckItem {
   final String key;
   final String group;
   final String label;
+  final String? evLabel;
   final CheckItemStatus status;
   final String note;
   final bool supportsDirections;
@@ -127,6 +373,9 @@ class ElectricalCheckItem {
   final bool dirDown;
   final bool dirLeft;
   final bool dirRight;
+
+  String displayLabelFor(PowertrainType powertrain) =>
+      powertrain == PowertrainType.ev && evLabel != null ? evLabel! : label;
 
   bool get hasDirectionFault =>
       supportsDirections && !(dirUp && dirDown && dirLeft && dirRight);
@@ -145,6 +394,7 @@ class ElectricalCheckItem {
       key: key,
       group: group,
       label: label,
+      evLabel: evLabel,
       status: status ?? this.status,
       note: note ?? this.note,
       supportsDirections: supportsDirections,
@@ -186,6 +436,12 @@ class FluidCheckItem {
   const FluidCheckItem({
     required this.key,
     required this.label,
+    this.evLabel,
+    this.powertrains = const <PowertrainType>[
+      PowertrainType.ice,
+      PowertrainType.amt,
+      PowertrainType.ev,
+    ],
     this.level = FluidLevelStatus.pending,
     this.leakNoted = false,
     this.note = '',
@@ -193,9 +449,16 @@ class FluidCheckItem {
 
   final String key;
   final String label;
+  final String? evLabel;
+  final List<PowertrainType> powertrains;
   final FluidLevelStatus level;
   final bool leakNoted;
   final String note;
+
+  bool appliesTo(PowertrainType powertrain) => powertrains.contains(powertrain);
+
+  String displayLabelFor(PowertrainType powertrain) =>
+      powertrain == PowertrainType.ev && evLabel != null ? evLabel! : label;
 
   bool get isFlagged =>
       level == FluidLevelStatus.low ||
@@ -210,15 +473,17 @@ class FluidCheckItem {
     return FluidCheckItem(
       key: key,
       label: label,
+      evLabel: evLabel,
+      powertrains: powertrains,
       level: level ?? this.level,
       leakNoted: leakNoted ?? this.leakNoted,
       note: note ?? this.note,
     );
   }
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
+  Map<String, dynamic> toJson({PowertrainType? powertrain}) => <String, dynamic>{
         'key': key,
-        'label': label,
+        'label': powertrain != null ? displayLabelFor(powertrain) : label,
         'level': level.name,
         'leak_noted': leakNoted,
         'note': note,
@@ -230,6 +495,12 @@ class MechanicalCheckItem {
     required this.key,
     required this.group,
     required this.label,
+    this.powertrains = const <PowertrainType>[
+      PowertrainType.ice,
+      PowertrainType.amt,
+      PowertrainType.ev,
+    ],
+    this.isMajorOnIssue = false,
     this.status = CheckItemStatus.pending,
     this.conditionTag = '',
     this.note = '',
@@ -239,10 +510,14 @@ class MechanicalCheckItem {
   final String key;
   final String group;
   final String label;
+  final List<PowertrainType> powertrains;
+  final bool isMajorOnIssue;
   final CheckItemStatus status;
   final String conditionTag;
   final String note;
   final List<String> quickTags;
+
+  bool appliesTo(PowertrainType powertrain) => powertrains.contains(powertrain);
 
   bool get isFlagged => status == CheckItemStatus.issue;
 
@@ -255,6 +530,8 @@ class MechanicalCheckItem {
       key: key,
       group: group,
       label: label,
+      powertrains: powertrains,
+      isMajorOnIssue: isMajorOnIssue,
       status: status ?? this.status,
       conditionTag: conditionTag ?? this.conditionTag,
       note: note ?? this.note,
@@ -589,7 +866,10 @@ class PdiVerdictReport {
 class PdiInspectionState {
   const PdiInspectionState({
     required this.sessionId,
+    required this.pdiId,
+    required this.customerId,
     required this.customerName,
+    required this.customerEmail,
     required this.whatsappNumber,
     required this.dealershipLocation,
     required this.make,
@@ -621,7 +901,10 @@ class PdiInspectionState {
   });
 
   final String sessionId;
+  final String pdiId;
+  final String customerId;
   final String customerName;
+  final String customerEmail;
   final String whatsappNumber;
   final String dealershipLocation;
   final String make;
@@ -686,7 +969,13 @@ class PdiInspectionState {
 
   bool get isStep1Complete {
     final baseline = parsedBaselineVolts;
-    return customerName.trim().isNotEmpty &&
+    final trimmedEmail = customerEmail.trim();
+    final emailValid =
+        trimmedEmail.contains('@') && trimmedEmail.contains('.');
+    return pdiId.trim().isNotEmpty &&
+        customerId.trim().isNotEmpty &&
+        customerName.trim().isNotEmpty &&
+        emailValid &&
         whatsappNumber.trim().isNotEmpty &&
         dealershipLocation.trim().isNotEmpty &&
         make.trim().isNotEmpty &&
@@ -703,6 +992,12 @@ class PdiInspectionState {
         baseline <= 16.0;
   }
 
+  List<FluidCheckItem> get activeFluidChecks =>
+      fluidChecks.where((f) => f.appliesTo(powertrain)).toList();
+
+  List<MechanicalCheckItem> get activeMechanicalChecks =>
+      mechanicalChecks.where((m) => m.appliesTo(powertrain)).toList();
+
   int get totalImperfections => panels.fold<int>(
         0,
         (total, panel) => total + panel.imperfections.length,
@@ -714,10 +1009,10 @@ class PdiInspectionState {
   int get electricalIssueCount =>
       electricalChecks.where((e) => e.isFlagged).length;
 
-  int get fluidIssueCount => fluidChecks.where((f) => f.isFlagged).length;
+  int get fluidIssueCount => activeFluidChecks.where((f) => f.isFlagged).length;
 
   int get mechanicalIssueCount =>
-      mechanicalChecks.where((m) => m.isFlagged).length;
+      activeMechanicalChecks.where((m) => m.isFlagged).length;
 
   PdiVerdictReport evaluateVerdict() {
     var score = 100;
@@ -745,34 +1040,32 @@ class PdiInspectionState {
       if (item.isFlagged) {
         score -= 4;
         deductions.add(
-          'Electrical · ${item.label}${item.note.isNotEmpty ? ' (${item.note})' : ''} -4',
+          'Electrical · ${item.displayLabelFor(powertrain)}${item.note.isNotEmpty ? ' (${item.note})' : ''} -4',
         );
       }
     }
 
-    for (final fluid in fluidChecks) {
+    for (final fluid in activeFluidChecks) {
+      final fluidName = fluid.displayLabelFor(powertrain);
       if (fluid.leakNoted) {
         score -= 10;
-        deductions.add('Fluid Leak Noted · ${fluid.label} -10');
+        deductions.add('Fluid Leak Noted · $fluidName -10');
       }
       if (fluid.level == FluidLevelStatus.low ||
           fluid.level == FluidLevelStatus.abnormal) {
         score -= 5;
         deductions.add(
-          'Fluid ${fluid.level.label} · ${fluid.label} -5',
+          'Fluid ${fluid.level.label} · $fluidName -5',
         );
       }
     }
 
-    for (final mech in mechanicalChecks) {
+    for (final mech in activeMechanicalChecks) {
       if (mech.isFlagged) {
-        final isMajor = mech.key == 'brakes_condition' ||
-            mech.key == 'fluid_leaks_check' ||
-            mech.key == 'engine_missing';
-        final pts = isMajor ? 10 : 6;
+        final pts = mech.isMajorOnIssue ? 10 : 6;
         score -= pts;
         deductions.add(
-          'Mechanical · ${mech.label}${mech.conditionTag.isNotEmpty ? ' [${mech.conditionTag}]' : ''} -$pts',
+          '${powertrain == PowertrainType.ev ? 'EV / Chassis' : 'Mechanical'} · ${mech.label}${mech.conditionTag.isNotEmpty ? ' [${mech.conditionTag}]' : ''} -$pts',
         );
       }
     }
@@ -855,11 +1148,12 @@ class PdiInspectionState {
     final tyreAlerts = tyreReadings.where((t) => t.isFlagged).length;
     final buf = StringBuffer()
       ..writeln('*BayCheck PDI Executive Report*')
-      ..writeln('Session: $sessionId')
+      ..writeln('PDI ID: *$pdiId* | Customer ID: *$customerId*')
       ..writeln('Verdict: *${report.verdictLabel}* (${report.healthScore}/100)')
       ..writeln('')
       ..writeln('*Vehicle & Customer*')
       ..writeln('Customer: $customerName ($whatsappNumber)')
+      ..writeln('Email: $customerEmail')
       ..writeln('Location: $dealershipLocation')
       ..writeln('Vehicle: $make $model $variant ($color)')
       ..writeln(
@@ -875,7 +1169,7 @@ class PdiInspectionState {
       )
       ..writeln('• Outer Electricals & Controls Issues: $electricalIssueCount')
       ..writeln(
-        '• Fluids, Leaks & Mechanical Issues: ${fluidIssueCount + mechanicalIssueCount}',
+        '• ${powertrain == PowertrainType.ev ? 'EV Drivetrain, Fluids & Chassis' : 'Fluids, Leaks & Mechanical'} Issues: ${fluidIssueCount + mechanicalIssueCount}',
       )
       ..writeln('• Paint Repaint/Filler Alerts: $paintAlerts')
       ..writeln('• Flagged Tyres: $tyreAlerts')
@@ -903,8 +1197,15 @@ class PdiInspectionState {
   String buildMlJsonExport(AppBuildMetadata metadata) {
     final report = evaluateVerdict();
     final payload = <String, dynamic>{
-      'schema_version': '1.1',
+      'schema_version': '1.2',
       'session_id': sessionId,
+      'pdi_id': pdiId,
+      'customer': <String, dynamic>{
+        'customer_id': customerId,
+        'name': customerName,
+        'email': customerEmail,
+        'phone': whatsappNumber,
+      },
       'app_build': metadata.toJson(),
       'vehicle': <String, dynamic>{
         'make': make,
@@ -934,9 +1235,12 @@ class PdiInspectionState {
           )
           .toList(),
       'outer_electricals': electricalChecks.map((e) => e.toJson()).toList(),
-      'mechanical_and_fluids': <String, dynamic>{
-        'fluids': fluidChecks.map((f) => f.toJson()).toList(),
-        'checks': mechanicalChecks.map((m) => m.toJson()).toList(),
+      'powertrain_and_chassis': <String, dynamic>{
+        'protocol': powertrain.code,
+        'fluids': activeFluidChecks
+            .map((f) => f.toJson(powertrain: powertrain))
+            .toList(),
+        'checks': activeMechanicalChecks.map((m) => m.toJson()).toList(),
       },
       'instruments': <String, dynamic>{
         'paint_microns': <String, dynamic>{
@@ -966,6 +1270,9 @@ class PdiInspectionState {
     final report = evaluateVerdict();
     return PdiInspectionSession(
       sessionId: sessionId,
+      pdiCode: pdiId,
+      customerCode: customerId,
+      customerEmail: customerEmail,
       customerName: customerName,
       customerPhone: whatsappNumber,
       dealershipOrLocation: dealershipLocation,
@@ -1014,9 +1321,11 @@ class PdiInspectionState {
           '_exterior_four_sides': sideOverviews.map((s) => s.toJson()).toList(),
           '_outer_electricals':
               electricalChecks.map((e) => e.toJson()).toList(),
-          '_mechanical_fluids': fluidChecks.map((f) => f.toJson()).toList(),
+          '_mechanical_fluids': activeFluidChecks
+              .map((f) => f.toJson(powertrain: powertrain))
+              .toList(),
           '_mechanical_checks':
-              mechanicalChecks.map((m) => m.toJson()).toList(),
+              activeMechanicalChecks.map((m) => m.toJson()).toList(),
         },
         tyreReadings: <String, dynamic>{
           for (final t in tyreReadings) t.positionCode: t.toJson(),
@@ -1046,7 +1355,10 @@ class PdiInspectionState {
   }
 
   PdiInspectionState copyWith({
+    String? pdiId,
+    String? customerId,
     String? customerName,
+    String? customerEmail,
     String? whatsappNumber,
     String? dealershipLocation,
     String? make,
@@ -1078,7 +1390,10 @@ class PdiInspectionState {
   }) {
     return PdiInspectionState(
       sessionId: sessionId,
+      pdiId: pdiId ?? this.pdiId,
+      customerId: customerId ?? this.customerId,
       customerName: customerName ?? this.customerName,
+      customerEmail: customerEmail ?? this.customerEmail,
       whatsappNumber: whatsappNumber ?? this.whatsappNumber,
       dealershipLocation: dealershipLocation ?? this.dealershipLocation,
       make: make ?? this.make,
@@ -1111,12 +1426,14 @@ class PdiInspectionState {
   }
 
   static PdiInspectionState initial() {
-    final now = DateTime.now();
-    final sessionId =
-        'PDI-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-${now.millisecondsSinceEpoch.toString().substring(7)}';
+    final pdiId = PdiRequestRecord.generateUniquePdiId();
+    final customerId = PdiRequestRecord.generateUniqueCustomerId();
     return PdiInspectionState(
-      sessionId: sessionId,
+      sessionId: pdiId,
+      pdiId: pdiId,
+      customerId: customerId,
       customerName: '',
+      customerEmail: '',
       whatsappNumber: '',
       dealershipLocation: '',
       make: '',
@@ -1133,6 +1450,48 @@ class PdiInspectionState {
       baselineBatteryVolts: '',
       sideOverviews: buildDefaultSideOverviews(),
       panels: buildDefaultPanels(PowertrainType.ev),
+      electricalChecks: buildDefaultElectricalChecks(),
+      fluidChecks: buildDefaultFluidChecks(),
+      mechanicalChecks: buildDefaultMechanicalChecks(),
+      paintReadings: buildDefaultPaintReadings(),
+      tyreReadings: buildDefaultTyreReadings(),
+      batteryRestingVolts: '',
+      batterySohPct: '',
+      chargingVolts: '',
+      obdZeroDtcs: true,
+      obdDtcs: const <ObdDtcEntry>[],
+      drivingPrompts: <String, bool>{
+        for (final key in drivingPromptLabels.keys) key: false,
+      },
+      roadTrialAudioPath: null,
+      roadTrialDurationSec: 0,
+      acousticEvents: const <AcousticEvent>[],
+    );
+  }
+
+  static PdiInspectionState fromRequest(PdiRequestRecord req) {
+    return PdiInspectionState(
+      sessionId: req.pdiId,
+      pdiId: req.pdiId,
+      customerId: req.customer.customerId,
+      customerName: req.customer.name,
+      customerEmail: req.customer.email,
+      whatsappNumber: req.customer.phone,
+      dealershipLocation: req.dealershipLocation,
+      make: req.make,
+      model: req.model,
+      variant: req.variant,
+      color: req.color,
+      odometerKm: req.odometerKm,
+      vin: req.vin,
+      powertrain: req.powertrain,
+      vinPhotoPath: null,
+      toolChecks: <String, bool>{
+        for (final key in toolLabels.keys) key: false,
+      },
+      baselineBatteryVolts: '',
+      sideOverviews: buildDefaultSideOverviews(),
+      panels: buildDefaultPanels(req.powertrain),
       electricalChecks: buildDefaultElectricalChecks(),
       fluidChecks: buildDefaultFluidChecks(),
       mechanicalChecks: buildDefaultMechanicalChecks(),
@@ -1227,7 +1586,8 @@ class PdiInspectionState {
         ElectricalCheckItem(
           key: 'vehicle_starting',
           group: 'Sensors, Infotainment & Starting',
-          label: 'Vehicle Starting / Ignition (or EV Ready)',
+          label: 'Vehicle Starting / Ignition',
+          evLabel: 'EV Ready Mode & HV Contactor Engagement',
         ),
 
         // Steering & Power Windows
@@ -1266,7 +1626,8 @@ class PdiInspectionState {
         ElectricalCheckItem(
           key: 'fuel_charge_lid_opener',
           group: 'Central Locking & Openers',
-          label: 'Fuel Lid / Charging Flap Opener',
+          label: 'Fuel Lid Opener & Latch',
+          evLabel: 'Charging Port Flap Opener & Weather Seal',
         ),
         ElectricalCheckItem(
           key: 'dicky_boot_opener',
@@ -1277,54 +1638,199 @@ class PdiInspectionState {
           key: 'bonnet_opener',
           group: 'Central Locking & Openers',
           label: 'Bonnet / Hood Opener & Safety Catch',
+          evLabel: 'Bonnet / Frunk Opener & Safety Catch',
         ),
       ];
 
   static List<FluidCheckItem> buildDefaultFluidChecks() =>
       const <FluidCheckItem>[
-        FluidCheckItem(key: 'engine_oil', label: 'Engine Oil Level'),
-        FluidCheckItem(key: 'coolant', label: 'Coolant Level'),
-        FluidCheckItem(key: 'fuel_soc', label: 'Fuel Level / Battery SoC'),
-        FluidCheckItem(key: 'brake_oil', label: 'Brake Oil / Fluid Level'),
+        FluidCheckItem(
+          key: 'engine_oil',
+          label: 'Engine Oil Level',
+          powertrains: <PowertrainType>[PowertrainType.ice, PowertrainType.amt],
+        ),
+        FluidCheckItem(
+          key: 'coolant',
+          label: 'Engine Coolant Level',
+          evLabel: 'HV Battery & Inverter Coolant Level',
+          powertrains: <PowertrainType>[
+            PowertrainType.ice,
+            PowertrainType.amt,
+            PowertrainType.ev,
+          ],
+        ),
+        FluidCheckItem(
+          key: 'fuel_soc',
+          label: 'Fuel Level',
+          evLabel: 'HV Battery State of Charge (SoC %)',
+          powertrains: <PowertrainType>[
+            PowertrainType.ice,
+            PowertrainType.amt,
+            PowertrainType.ev,
+          ],
+        ),
+        FluidCheckItem(
+          key: 'brake_oil',
+          label: 'Brake Oil / Fluid Level',
+          powertrains: <PowertrainType>[
+            PowertrainType.ice,
+            PowertrainType.amt,
+            PowertrainType.ev,
+          ],
+        ),
         FluidCheckItem(
           key: 'steering_oil',
-          label: 'Steering Oil Level (if applicable)',
+          label: 'Steering Oil Level (if hydraulic)',
+          powertrains: <PowertrainType>[PowertrainType.ice, PowertrainType.amt],
         ),
         FluidCheckItem(
           key: 'clutch_oil',
           label: 'Clutch Oil Level (if applicable)',
+          powertrains: <PowertrainType>[PowertrainType.ice, PowertrainType.amt],
         ),
-        FluidCheckItem(key: 'wiper_water', label: 'Wiper Washer Water Level'),
+        FluidCheckItem(
+          key: 'wiper_water',
+          label: 'Wiper Washer Water Level',
+          powertrains: <PowertrainType>[
+            PowertrainType.ice,
+            PowertrainType.amt,
+            PowertrainType.ev,
+          ],
+        ),
       ];
 
   static List<MechanicalCheckItem> buildDefaultMechanicalChecks() =>
       const <MechanicalCheckItem>[
-        MechanicalCheckItem(
-          key: 'fluid_leaks_check',
-          group: 'Engine & Under-Hood Health',
-          label: 'Visible Fluid Leaks (Engine Bay & Underbody)',
-          quickTags: <String>[
-            'Dry / Clean',
-            'Oil Seepage',
-            'Coolant Drip',
-            'Brake / Clutch Wetness',
-          ],
-        ),
+        // ICE / AMT Engine & Transmission Checks (excluded on EV)
         MechanicalCheckItem(
           key: 'engine_noise',
-          group: 'Engine & Under-Hood Health',
-          label: 'Engine / Powertrain Abnormal Noise',
+          group: 'Engine & Under-Hood Health (ICE / AMT)',
+          label: 'Engine Abnormal Noise (Belts, Tappets & Knock)',
+          powertrains: <PowertrainType>[PowertrainType.ice, PowertrainType.amt],
           quickTags: <String>[
             'Quiet / Normal',
             'Belt Squeal',
             'Tappet / Knock',
-            'Motor / Bearing Whine',
+            'Bearing Whine',
+          ],
+        ),
+        MechanicalCheckItem(
+          key: 'engine_missing',
+          group: 'Engine & Under-Hood Health (ICE / AMT)',
+          label: 'Engine Missing / Misfire / Rough Idle',
+          powertrains: <PowertrainType>[PowertrainType.ice, PowertrainType.amt],
+          isMajorOnIssue: true,
+          quickTags: <String>[
+            'No Misfire',
+            'Rough Cold Idle',
+            'Throttle Hesitation',
+            'RPM Hunting',
+          ],
+        ),
+        MechanicalCheckItem(
+          key: 'clutch_feel',
+          group: 'Clutch & Gearbox (ICE / AMT)',
+          label: 'Clutch Pedal Feel & Bite Point',
+          powertrains: <PowertrainType>[PowertrainType.ice, PowertrainType.amt],
+          quickTags: <String>[
+            'Light / Normal',
+            'Hard Pedal',
+            'Spongy',
+            'High Bite / Judder',
+            'N/A (AMT)',
+          ],
+        ),
+        MechanicalCheckItem(
+          key: 'gear_shifting',
+          group: 'Clutch & Gearbox (ICE / AMT)',
+          label: 'Gear Shifting & Selector Smoothness',
+          powertrains: <PowertrainType>[PowertrainType.ice, PowertrainType.amt],
+          quickTags: <String>[
+            'Crisp / Smooth',
+            'Notchy 1st/2nd',
+            'Hard Reverse',
+            'AMT Jerk',
+          ],
+        ),
+
+        // EV High-Voltage Drivetrain Checks (excluded on ICE / AMT)
+        MechanicalCheckItem(
+          key: 'ev_hv_skid_plate',
+          group: 'EV High-Voltage Battery & Drivetrain',
+          label: 'Underbody HV Battery Pack & Skid Plate Integrity',
+          powertrains: <PowertrainType>[PowertrainType.ev],
+          isMajorOnIssue: true,
+          quickTags: <String>[
+            'Undamaged / Normal',
+            'Minor Scrape',
+            'Skid Dent',
+            'Loose Fastener',
+          ],
+        ),
+        MechanicalCheckItem(
+          key: 'ev_charging_port_ac_dc',
+          group: 'EV High-Voltage Battery & Drivetrain',
+          label: 'AC / DC CCS2 Charging Port, Pins & Lock Actuator',
+          powertrains: <PowertrainType>[PowertrainType.ev],
+          isMajorOnIssue: true,
+          quickTags: <String>[
+            'Clean & Locks Smoothly',
+            'Bent Pin',
+            'Lock Actuator Jam',
+            'Weather Seal Gap',
+          ],
+        ),
+        MechanicalCheckItem(
+          key: 'ev_hv_harness_inverter',
+          group: 'EV High-Voltage Battery & Drivetrain',
+          label: 'HV Orange Harness Routing & Inverter Bay Visual Check',
+          powertrains: <PowertrainType>[PowertrainType.ev],
+          quickTags: <String>[
+            'Properly Clipped / Normal',
+            'Loose Loom Clip',
+            'Inverter Bay Seepage',
+          ],
+        ),
+        MechanicalCheckItem(
+          key: 'ev_motor_noise_regen',
+          group: 'EV High-Voltage Battery & Drivetrain',
+          label: 'Electric Motor Drive, Gear Selector & Regen Braking',
+          powertrains: <PowertrainType>[PowertrainType.ev],
+          quickTags: <String>[
+            'Silent & Smooth',
+            'High-Pitch Inverter Whine',
+            'Regen Transition Jerk',
+            'Drive Selector Hesitation',
+          ],
+        ),
+
+        // Common Chassis, Leaks, Suspension, Steering & Brakes (EV + ICE + AMT)
+        MechanicalCheckItem(
+          key: 'fluid_leaks_check',
+          group: 'Common Chassis: Suspension, Steering & Brakes',
+          label: 'Visible Fluid Leaks (Under-Hood & Underbody)',
+          powertrains: <PowertrainType>[
+            PowertrainType.ice,
+            PowertrainType.amt,
+            PowertrainType.ev,
+          ],
+          isMajorOnIssue: true,
+          quickTags: <String>[
+            'Dry / Clean',
+            'Coolant Drip',
+            'Brake Fluid Wetness',
+            'Oil / Gearbox Seepage',
           ],
         ),
         MechanicalCheckItem(
           key: 'engine_vibrations',
-          group: 'Engine & Under-Hood Health',
-          label: 'Idle & Rev Vibrations (Mounts / Cabin NVH)',
+          group: 'Common Chassis: Suspension, Steering & Brakes',
+          label: 'Cabin & Drivetrain Vibrations (Mounts / NVH)',
+          powertrains: <PowertrainType>[
+            PowertrainType.ice,
+            PowertrainType.amt,
+            PowertrainType.ev,
+          ],
           quickTags: <String>[
             'Smooth',
             'Mild Idle Shake',
@@ -1333,48 +1839,36 @@ class PdiInspectionState {
           ],
         ),
         MechanicalCheckItem(
-          key: 'engine_missing',
-          group: 'Engine & Under-Hood Health',
-          label: 'Engine Missing / Misfire / Rough Idle',
-          quickTags: <String>[
-            'No Misfire',
-            'Rough Cold Idle',
-            'Throttle Hesitation',
-            'N/A (EV)',
+          key: 'suspension_steering_mech',
+          group: 'Common Chassis: Suspension, Steering & Brakes',
+          label: 'Suspension Struts, Bushings & Steering Rack Play',
+          powertrains: <PowertrainType>[
+            PowertrainType.ice,
+            PowertrainType.amt,
+            PowertrainType.ev,
           ],
-        ),
-        MechanicalCheckItem(
-          key: 'clutch_feel',
-          group: 'Clutch, Gearbox & Brakes',
-          label: 'Clutch Pedal Feel & Bite Point',
           quickTags: <String>[
-            'Light / Normal',
-            'Hard Pedal',
-            'Spongy',
-            'High Bite / Judder',
-            'N/A (Auto/EV)',
-          ],
-        ),
-        MechanicalCheckItem(
-          key: 'gear_shifting',
-          group: 'Clutch, Gearbox & Brakes',
-          label: 'Gear Shifting & Selector Smoothness',
-          quickTags: <String>[
-            'Crisp / Smooth',
-            'Notchy 1st/2nd',
-            'Hard Reverse',
-            'AMT Jerk',
+            'Tight / Normal',
+            'Strut Leak',
+            'Steering Play / Knock',
+            'Pulls Left / Right',
           ],
         ),
         MechanicalCheckItem(
           key: 'brakes_condition',
-          group: 'Clutch, Gearbox & Brakes',
-          label: 'Brakes Condition (Pedal Bite, Discs & Handbrake)',
+          group: 'Common Chassis: Suspension, Steering & Brakes',
+          label: 'Brakes Condition (Pedal Bite, Discs & Handbrake / EPB)',
+          powertrains: <PowertrainType>[
+            PowertrainType.ice,
+            PowertrainType.amt,
+            PowertrainType.ev,
+          ],
+          isMajorOnIssue: true,
           quickTags: <String>[
             'Firm Bite',
             'Spongy Pedal',
             'Squeal / Scrape',
-            'Weak Handbrake',
+            'Weak Handbrake / EPB',
           ],
         ),
       ];

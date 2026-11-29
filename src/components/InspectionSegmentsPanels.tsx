@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
@@ -17,17 +17,26 @@ import {
   FluidLevelStatus,
   InspectionSegmentsState,
   OrvmDirections,
+  PowertrainType,
 } from '../types/pdi';
 import {
   ELECTRICAL_CHECK_GROUPS,
   ELECTRICAL_CHECK_ITEMS,
   EXTERIOR_SIDES,
-  FLUID_CHECK_ITEMS,
+  getElectricalDetail,
+  getElectricalLabel,
+  getFluidGuidance,
+  getFluidItemsForPowertrain,
+  getFluidLabel,
+  getMechanicalGroupsForPowertrain,
+  getMechanicalItemsForPowertrain,
   isElectricalFlagged,
   isFluidFlagged,
-  MECHANICAL_CHECK_GROUPS,
-  MECHANICAL_CHECK_ITEMS,
 } from '../data/segmentsConfig';
+import {
+  CameraCaptureModal,
+  CapturedCameraFrame,
+} from './CameraCaptureModal';
 
 interface FourSideOverviewCardProps {
   sides: InspectionSegmentsState['sides'];
@@ -50,22 +59,23 @@ export function FourSideOverviewCard({
     front: null,
     rear: null,
   });
+  const [cameraSide, setCameraSide] = useState<ExteriorSideId | null>(null);
 
   const capturedCount = EXTERIOR_SIDES.filter((s) => Boolean(sides[s.id]?.photo)).length;
   const mismatchCount = EXTERIOR_SIDES.filter((s) => sides[s.id]?.hasColourMismatch).length;
 
-  const handleSimulatedCapture = (sideId: ExteriorSideId, sampleUrl: string) => {
-    const now = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const stamp = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-    const fileName = `SIDE_${sideId.toUpperCase()}_${stamp}.jpg`;
-    onCaptureSidePhoto(sideId, {
-      localPath: `/storage/emulated/0/DCIM/BayCheckPDI/${fileName}`,
-      fileName,
-      previewUrl: sampleUrl,
-      capturedAt: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      source: 'camera_capture',
+  const activeSideMeta = EXTERIOR_SIDES.find((s) => s.id === cameraSide) ?? null;
+
+  const handleCameraFrame = (frame: CapturedCameraFrame) => {
+    if (!cameraSide) return;
+    onCaptureSidePhoto(cameraSide, {
+      localPath: frame.localPath,
+      fileName: frame.fileName,
+      previewUrl: frame.dataUrl,
+      capturedAt: frame.capturedAt,
+      source: frame.source,
     });
+    setCameraSide(null);
   };
 
   const handleFileUpload = (
@@ -107,7 +117,7 @@ export function FourSideOverviewCard({
             4-Side Exterior Photos &amp; Colour Mismatch Check
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-            Capture full Left, Right, Front, and Rear exterior shots and mark any paint shade or repaint colour mismatch directly on each side.
+            Capture full Left, Right, Front, and Rear exterior shots using the camera and mark any paint shade or repaint colour mismatch directly on each side.
           </p>
         </div>
         <div className="text-xs font-mono tabular-nums text-slate-600 flex items-center gap-2 shrink-0">
@@ -166,8 +176,12 @@ export function FourSideOverviewCard({
                 )}
               </div>
 
-              {/* Photo Slot */}
-              <div className="relative aspect-[4/3] rounded-lg overflow-hidden bg-slate-900 border border-slate-200 flex items-center justify-center">
+              {/* Photo Slot — clicking slot opens camera directly */}
+              <button
+                type="button"
+                onClick={() => setCameraSide(sideMeta.id)}
+                className="relative aspect-[4/3] w-full rounded-lg overflow-hidden bg-slate-900 border border-slate-200 flex items-center justify-center cursor-pointer text-left group"
+              >
                 {rec?.photo ? (
                   <>
                     <img
@@ -185,23 +199,23 @@ export function FourSideOverviewCard({
                   </>
                 ) : (
                   <div className="px-3 text-center">
-                    <Camera className="w-6 h-6 text-slate-400 mx-auto" aria-hidden="true" />
+                    <Camera className="w-6 h-6 text-slate-400 group-hover:text-white mx-auto transition-colors" aria-hidden="true" />
                     <p className="text-[11px] text-slate-300 mt-1.5 leading-snug">
                       {sideMeta.guidance}
                     </p>
                   </div>
                 )}
-              </div>
+              </button>
 
               {/* Capture & Upload Actions */}
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => handleSimulatedCapture(sideMeta.id, sideMeta.sampleUrl)}
+                  onClick={() => setCameraSide(sideMeta.id)}
                   className="flex-1 min-h-[40px] px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <Camera className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>{hasPhoto ? 'Retake' : 'Capture'}</span>
+                  <span>{hasPhoto ? 'Retake Camera' : 'Open Camera'}</span>
                 </button>
                 <button
                   type="button"
@@ -213,7 +227,7 @@ export function FourSideOverviewCard({
                 </button>
               </div>
 
-              {/* Colour Mismatch Toggle & Note right on the side card */}
+              {/* Colour Mismatch Toggle & Note */}
               <button
                 type="button"
                 onClick={() => onToggleColourMismatch(sideMeta.id)}
@@ -249,11 +263,21 @@ export function FourSideOverviewCard({
           );
         })}
       </div>
+
+      <CameraCaptureModal
+        open={cameraSide !== null}
+        title={activeSideMeta ? `Capture ${activeSideMeta.label}` : 'Capture Photo'}
+        subtitle={activeSideMeta?.guidance}
+        filePrefix={`SIDE_${cameraSide ?? 'EXT'}`}
+        onCapture={handleCameraFrame}
+        onClose={() => setCameraSide(null)}
+      />
     </section>
   );
 }
 
 interface ElectricalsSegmentViewProps {
+  powertrain: PowertrainType;
   electricals: InspectionSegmentsState['electricals'];
   onUpdateStatus: (id: string, status: CheckStatus) => void;
   onUpdateNote: (id: string, note: string) => void;
@@ -262,6 +286,7 @@ interface ElectricalsSegmentViewProps {
 }
 
 export function ElectricalsSegmentView({
+  powertrain,
   electricals,
   onUpdateStatus,
   onUpdateNote,
@@ -284,7 +309,7 @@ export function ElectricalsSegmentView({
             <span>Outer Electricals, Cabin Controls &amp; Body Openers</span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-            Verify exterior lights, horn, Left &amp; Right ORVM fold/4-way adjustment, reverse sensors, infotainment, starting, steering buttons, master &amp; local power windows, remote/manual central locking, and all lid/boot/bonnet openers.
+            Common across EV, ICE, and AMT: lights, horn, Left &amp; Right ORVM fold/4-way adjust, reverse sensors, infotainment, starting, steering buttons, master &amp; local power windows, remote/manual central locking, and openers.
           </p>
         </div>
 
@@ -342,9 +367,11 @@ export function ElectricalsSegmentView({
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                       <div className="min-w-0">
                         <div className="text-sm font-semibold text-slate-900">
-                          {item.label}
+                          {getElectricalLabel(item, powertrain)}
                         </div>
-                        <p className="text-xs text-slate-500 mt-0.5">{item.detail}</p>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          {getElectricalDetail(item, powertrain)}
+                        </p>
                       </div>
 
                       <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0 self-start md:self-center">
@@ -376,7 +403,6 @@ export function ElectricalsSegmentView({
                       </div>
                     </div>
 
-                    {/* 4-Way Directional ORVM Mirror Check (Up / Down / Left / Right) */}
                     {item.supportsDirections && rec.directions && (
                       <div className="mt-3 flex flex-wrap items-center gap-2">
                         <span className="text-xs font-medium text-slate-600 mr-1">
@@ -427,6 +453,7 @@ export function ElectricalsSegmentView({
 }
 
 interface MechanicalSegmentViewProps {
+  powertrain: PowertrainType;
   fluids: InspectionSegmentsState['fluids'];
   mechanical: InspectionSegmentsState['mechanical'];
   onUpdateFluidLevel: (id: string, level: FluidLevelStatus) => void;
@@ -438,6 +465,7 @@ interface MechanicalSegmentViewProps {
 }
 
 export function MechanicalSegmentView({
+  powertrain,
   fluids,
   mechanical,
   onUpdateFluidLevel,
@@ -447,8 +475,13 @@ export function MechanicalSegmentView({
   onSelectMechanicalTag,
   onUpdateMechanicalNote,
 }: MechanicalSegmentViewProps) {
-  const fluidIssues = FLUID_CHECK_ITEMS.filter((f) => isFluidFlagged(fluids[f.id])).length;
-  const mechIssues = MECHANICAL_CHECK_ITEMS.filter(
+  const isEv = powertrain === 'EV';
+  const activeFluids = getFluidItemsForPowertrain(powertrain);
+  const activeMechanical = getMechanicalItemsForPowertrain(powertrain);
+  const activeGroups = getMechanicalGroupsForPowertrain(powertrain);
+
+  const fluidIssues = activeFluids.filter((f) => isFluidFlagged(fluids[f.id])).length;
+  const mechIssues = activeMechanical.filter(
     (m) => mechanical[m.id]?.status === 'Issue'
   ).length;
 
@@ -457,11 +490,21 @@ export function MechanicalSegmentView({
       <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-base sm:text-lg font-bold tracking-tight text-slate-900 inline-flex items-center gap-2">
-            <Wrench className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
-            <span>Mechanical, Fluid Levels, Leaks, Engine, Clutch &amp; Brakes</span>
+            {isEv ? (
+              <Zap className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
+            ) : (
+              <Wrench className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
+            )}
+            <span>
+              {isEv
+                ? 'EV High-Voltage Drivetrain, Fluids & Common Chassis (Suspension, Steering, Brakes)'
+                : `${powertrain} Mechanical, Engine, Fluid Levels, Leaks, Clutch, Gearbox & Chassis`}
+            </span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-            Log every fluid level, mark any leaks, and evaluate engine noise, vibrations, misfire/missing, clutch feel, gear shifting, and brakes condition.
+            {isEv
+              ? 'Combustion engine, clutch, and engine oil items are automatically excluded for EVs. Verify HV battery pack, charging port, orange HV looms, thermal coolant, plus common suspension, steering, and brakes.'
+              : 'Log all engine/transmission fluid levels, flag visible leaks, and inspect engine noise, misfire, clutch feel, gear shifting, suspension, steering, and brakes.'}
           </p>
         </div>
 
@@ -478,21 +521,25 @@ export function MechanicalSegmentView({
         </div>
       </div>
 
-      {/* Fluid Levels & Leak Matrix */}
+      {/* Fluid Levels & Leak Matrix (Powertrain-Adaptive) */}
       <section className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
         <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
           <h3 className="text-sm font-bold text-slate-900 inline-flex items-center gap-2">
             <Droplets className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
-            <span>Fluid Levels &amp; Leak Inspection</span>
+            <span>
+              {isEv
+                ? 'EV Thermal Fluids, SoC & Leak Inspection'
+                : 'Fluid Levels & Leak Inspection'}
+            </span>
           </h3>
           <span className="text-xs font-mono tabular-nums text-slate-500">
-            {FLUID_CHECK_ITEMS.filter((f) => fluids[f.id]?.level !== 'Pending').length}/
-            {FLUID_CHECK_ITEMS.length} logged
+            {activeFluids.filter((f) => fluids[f.id]?.level !== 'Pending').length}/
+            {activeFluids.length} logged
           </span>
         </div>
 
         <div className="divide-y divide-slate-100">
-          {FLUID_CHECK_ITEMS.map((item) => {
+          {activeFluids.map((item) => {
             const rec = fluids[item.id] ?? {
               id: item.id,
               level: 'Pending' as FluidLevelStatus,
@@ -509,9 +556,11 @@ export function MechanicalSegmentView({
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-sm font-semibold text-slate-900">
-                      {item.label}
+                      {getFluidLabel(item, powertrain)}
                     </div>
-                    <p className="text-xs text-slate-500 mt-0.5">{item.guidance}</p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {getFluidGuidance(item, powertrain)}
+                    </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -576,9 +625,9 @@ export function MechanicalSegmentView({
         </div>
       </section>
 
-      {/* Mechanical, Noise, Vibrations, Missing, Clutch, Gear Shifting & Brakes */}
-      {MECHANICAL_CHECK_GROUPS.map((groupName) => {
-        const items = MECHANICAL_CHECK_ITEMS.filter((i) => i.group === groupName);
+      {/* Powertrain-Specific & Common Chassis Mechanical Groups */}
+      {activeGroups.map((groupName) => {
+        const items = activeMechanical.filter((i) => i.group === groupName);
         return (
           <section
             key={groupName}
@@ -649,7 +698,6 @@ export function MechanicalSegmentView({
                       </div>
                     </div>
 
-                    {/* Quick Condition Selector Buttons */}
                     <div className="flex flex-wrap items-center gap-1.5">
                       {item.quickTags.map((tag) => {
                         const selected = rec.conditionTag === tag;

@@ -10,7 +10,10 @@ import {
   X,
 } from 'lucide-react';
 import { PowertrainType, VinOdometerPhoto } from '../types/pdi';
-import { SAMPLE_IMAGE_PATHS } from '../data/pdiConfig';
+import {
+  CameraCaptureModal,
+  CapturedCameraFrame,
+} from './CameraCaptureModal';
 
 interface VinPhotoCardProps {
   photo: VinOdometerPhoto | null;
@@ -19,26 +22,6 @@ interface VinPhotoCardProps {
   odometerKm: string;
   onAttachPhoto: (photo: VinOdometerPhoto) => void;
   onRemovePhoto: () => void;
-}
-
-function buildLocalCapturePath(powertrain: PowertrainType, vinNumber: string): {
-  localPath: string;
-  fileName: string;
-  capturedAt: string;
-} {
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const dateStamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-  const cleanVin = vinNumber.trim().replace(/[^A-Za-z0-9]/g, '').slice(-6).toUpperCase();
-  const suffix = cleanVin ? `${powertrain}_${cleanVin}` : powertrain;
-  const fileName = `VIN_ODO_${suffix}_${dateStamp}.jpg`;
-  const timeText = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
-  return {
-    localPath: `/storage/emulated/0/DCIM/BayCheckPDI/${fileName}`,
-    fileName,
-    capturedAt: `${timeText} · Local device storage`,
-  };
 }
 
 export function VinPhotoCard({
@@ -52,19 +35,24 @@ export function VinPhotoCard({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [imageError, setImageError] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
 
-  const handlePlaceholderCapture = () => {
+  const handleOpenCamera = () => {
     setImageError(false);
-    const meta = buildLocalCapturePath(powertrain, vinNumber);
-    const previewUrl =
-      powertrain === 'EV' ? SAMPLE_IMAGE_PATHS.ev : SAMPLE_IMAGE_PATHS.ice;
+    setCameraOpen(true);
+  };
 
+  const handleCameraFrame = (frame: CapturedCameraFrame) => {
+    setImageError(false);
     onAttachPhoto({
-      localPath: meta.localPath,
-      previewUrl,
-      capturedAt: meta.capturedAt,
-      source: 'placeholder_capture',
-      fileName: meta.fileName,
+      localPath: frame.localPath,
+      previewUrl: frame.dataUrl,
+      capturedAt: `${frame.capturedAt} · Camera capture`,
+      source:
+        frame.source === 'camera_capture'
+          ? 'placeholder_capture'
+          : 'device_upload',
+      fileName: frame.fileName,
     });
   };
 
@@ -137,17 +125,17 @@ export function VinPhotoCard({
                 No VIN / Odometer image captured yet
               </p>
               <p className="text-xs text-slate-500 max-w-md">
-                Use the simulated field camera capture to attach a local image path and thumbnail preview, or pick an image file from your device.
+                Tap Open Camera to launch your device camera viewfinder and capture the VIN plate &amp; odometer cluster, or choose an existing image file.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               <button
                 type="button"
-                onClick={handlePlaceholderCapture}
+                onClick={handleOpenCamera}
                 className="min-h-[44px] px-4 py-2.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
               >
                 <Camera className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Capture VIN / Odometer</span>
+                <span>Open Camera</span>
               </button>
               <button
                 type="button"
@@ -228,11 +216,11 @@ export function VinPhotoCard({
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={handlePlaceholderCapture}
+                  onClick={handleOpenCamera}
                   className="min-h-[40px] px-3.5 py-2 rounded-lg bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>Retake Photo</span>
+                  <span>Retake with Camera</span>
                 </button>
                 <button
                   type="button"
@@ -302,6 +290,15 @@ export function VinPhotoCard({
           </div>
         </div>
       )}
+
+      <CameraCaptureModal
+        open={cameraOpen}
+        title="Capture VIN / Odometer Photo"
+        subtitle={`Frame stamped VIN plate and ${powertrain} odometer cluster clearly.`}
+        filePrefix={`VIN_ODO_${powertrain}`}
+        onCapture={handleCameraFrame}
+        onClose={() => setCameraOpen(false)}
+      />
     </div>
   );
 }

@@ -9,10 +9,12 @@ import {
 import {
   ELECTRICAL_CHECK_ITEMS,
   EXTERIOR_SIDES,
-  FLUID_CHECK_ITEMS,
+  getElectricalLabel,
+  getFluidItemsForPowertrain,
+  getFluidLabel,
+  getMechanicalItemsForPowertrain,
   isElectricalFlagged,
   isFluidFlagged,
-  MECHANICAL_CHECK_ITEMS,
 } from './segmentsConfig';
 import {
   getPanelLabel,
@@ -148,6 +150,11 @@ export function evaluateFinalPdiReport(
       }
     }
 
+    const activeFluids = getFluidItemsForPowertrain(intake.vehicle.powertrain);
+    const activeMechanical = getMechanicalItemsForPowertrain(
+      intake.vehicle.powertrain
+    );
+
     for (const item of ELECTRICAL_CHECK_ITEMS) {
       const rec = segments.electricals[item.id];
       if (isElectricalFlagged(rec)) {
@@ -157,13 +164,14 @@ export function evaluateFinalPdiReport(
           category: 'Electricals',
           points: 4,
           isMajorTrigger: false,
-          summary: `${item.label}${rec?.note ? ` — ${rec.note}` : ''}`,
+          summary: `${getElectricalLabel(item, intake.vehicle.powertrain)}${rec?.note ? ` — ${rec.note}` : ''}`,
         });
       }
     }
 
-    for (const fluid of FLUID_CHECK_ITEMS) {
+    for (const fluid of activeFluids) {
       const rec = segments.fluids[fluid.id];
+      const fluidLabel = getFluidLabel(fluid, intake.vehicle.powertrain);
       if (isFluidFlagged(rec) && rec) {
         fluidIssues += 1;
         if (rec.leakNoted) {
@@ -172,7 +180,7 @@ export function evaluateFinalPdiReport(
             category: 'Mechanical & Fluids',
             points: 10,
             isMajorTrigger: true,
-            summary: `${fluid.label}: Leak noted${rec.note ? ` — ${rec.note}` : ''}`,
+            summary: `${fluidLabel}: Leak noted${rec.note ? ` — ${rec.note}` : ''}`,
           });
         }
         if (rec.level === 'Low' || rec.level === 'Abnormal') {
@@ -181,20 +189,17 @@ export function evaluateFinalPdiReport(
             category: 'Mechanical & Fluids',
             points: rec.level === 'Abnormal' ? 6 : 3,
             isMajorTrigger: false,
-            summary: `${fluid.label}: ${rec.level}${rec.note ? ` — ${rec.note}` : ''}`,
+            summary: `${fluidLabel}: ${rec.level}${rec.note ? ` — ${rec.note}` : ''}`,
           });
         }
       }
     }
 
-    for (const mech of MECHANICAL_CHECK_ITEMS) {
+    for (const mech of activeMechanical) {
       const rec = segments.mechanical[mech.id];
       if (rec?.status === 'Issue') {
         mechanicalIssues += 1;
-        const isMajor =
-          mech.id === 'brakes_condition' ||
-          mech.id === 'fluid_leaks' ||
-          mech.id === 'engine_missing';
+        const isMajor = Boolean(mech.isMajorOnIssue);
         deductions.push({
           id: `ded-mech-${mech.id}`,
           category: 'Mechanical & Fluids',
@@ -436,6 +441,7 @@ export function buildWhatsAppSummaryText(
   const { vehicle } = intake;
   const lines: string[] = [
     `*BAYCHECK PDI — FINAL INSPECTION REPORT*`,
+    ...(vehicle.pdiId ? [`PDI ID: *${vehicle.pdiId}* | Customer ID: *${vehicle.customerId || '—'}*`] : []),
     `Verdict: *${evaluation.verdict}*`,
     `PDI Health Score: *${evaluation.score}/100*`,
     ``,
@@ -443,7 +449,7 @@ export function buildWhatsAppSummaryText(
     `Vehicle: ${vehicle.make} ${vehicle.model} ${vehicle.variant} (${vehicle.color})`,
     `Powertrain: ${vehicle.powertrain} | Odometer: ${vehicle.odometerKm} km`,
     `VIN / Chassis: ${vehicle.vinNumber}`,
-    `Customer: ${vehicle.customerName} (${vehicle.whatsappNumber})`,
+    `Customer: ${vehicle.customerName} | ${vehicle.whatsappNumber}${vehicle.customerEmail ? ` | ${vehicle.customerEmail}` : ''}`,
     `Location: ${vehicle.inspectionLocation}`,
     ``,
     `*2. EXTERIOR 4-SIDE, PAINT & 22-PANEL CAPTURE*`,
@@ -477,30 +483,39 @@ export function buildWhatsAppSummaryText(
   }
 
   if (segments) {
+    const activeFluids = getFluidItemsForPowertrain(vehicle.powertrain);
+    const activeMechanical = getMechanicalItemsForPowertrain(vehicle.powertrain);
+
     lines.push(``);
     lines.push(`*2B. OUTER ELECTRICALS & CONTROLS*`);
     lines.push(`Issues Flagged: ${evaluation.counts.electricalIssues}`);
     for (const item of ELECTRICAL_CHECK_ITEMS) {
       const rec = segments.electricals[item.id];
       if (isElectricalFlagged(rec)) {
-        lines.push(`• ${item.label}${rec?.note ? ` — ${rec.note}` : ''}`);
+        lines.push(
+          `• ${getElectricalLabel(item, vehicle.powertrain)}${rec?.note ? ` — ${rec.note}` : ''}`
+        );
       }
     }
 
     lines.push(``);
-    lines.push(`*2C. MECHANICAL, FLUIDS, LEAKS & BRAKES*`);
+    lines.push(
+      vehicle.powertrain === 'EV'
+        ? `*2C. EV DRIVETRAIN, THERMAL FLUIDS & COMMON CHASSIS*`
+        : `*2C. MECHANICAL, FLUIDS, LEAKS & CHASSIS*`
+    );
     lines.push(
       `Fluid / Leak Alerts: ${evaluation.counts.fluidIssues} | Mechanical Issues: ${evaluation.counts.mechanicalIssues}`
     );
-    for (const fluid of FLUID_CHECK_ITEMS) {
+    for (const fluid of activeFluids) {
       const rec = segments.fluids[fluid.id];
       if (isFluidFlagged(rec) && rec) {
         lines.push(
-          `• ${fluid.label}: ${rec.level}${rec.leakNoted ? ' [LEAK]' : ''}${rec.note ? ` — ${rec.note}` : ''}`
+          `• ${getFluidLabel(fluid, vehicle.powertrain)}: ${rec.level}${rec.leakNoted ? ' [LEAK]' : ''}${rec.note ? ` — ${rec.note}` : ''}`
         );
       }
     }
-    for (const mech of MECHANICAL_CHECK_ITEMS) {
+    for (const mech of activeMechanical) {
       const rec = segments.mechanical[mech.id];
       if (rec?.status === 'Issue') {
         lines.push(
@@ -687,7 +702,10 @@ export function buildUnifiedMlExportPayload(
       })),
     },
     vehicle: {
+      pdi_id: intake.vehicle.pdiId || null,
+      customer_id: intake.vehicle.customerId || null,
       customer_name: intake.vehicle.customerName,
+      customer_email: intake.vehicle.customerEmail || null,
       whatsapp_number: intake.vehicle.whatsappNumber,
       inspection_location: intake.vehicle.inspectionLocation,
       make: intake.vehicle.make,
@@ -717,7 +735,7 @@ export function buildUnifiedMlExportPayload(
       ? ELECTRICAL_CHECK_ITEMS.map((item) => ({
           id: item.id,
           group: item.group,
-          label: item.label,
+          label: getElectricalLabel(item, intake.vehicle.powertrain),
           status: segments.electricals[item.id]?.status ?? 'Pending',
           directions: segments.electricals[item.id]?.directions ?? null,
           note: segments.electricals[item.id]?.note ?? '',
@@ -725,14 +743,15 @@ export function buildUnifiedMlExportPayload(
       : [],
     mechanical_and_fluids: segments
       ? {
-          fluids: FLUID_CHECK_ITEMS.map((f) => ({
+          powertrain_checklist_mode: intake.vehicle.powertrain,
+          fluids: getFluidItemsForPowertrain(intake.vehicle.powertrain).map((f) => ({
             id: f.id,
-            label: f.label,
+            label: getFluidLabel(f, intake.vehicle.powertrain),
             level: segments.fluids[f.id]?.level ?? 'Pending',
             leak_noted: Boolean(segments.fluids[f.id]?.leakNoted),
             note: segments.fluids[f.id]?.note ?? '',
           })),
-          checks: MECHANICAL_CHECK_ITEMS.map((m) => ({
+          checks: getMechanicalItemsForPowertrain(intake.vehicle.powertrain).map((m) => ({
             id: m.id,
             group: m.group,
             label: m.label,

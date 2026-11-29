@@ -71,9 +71,31 @@ export function VehicleIntakeSection({
 
       {/* Customer & Location Group */}
       <div className="py-6 space-y-4">
-        <h3 className="text-xs font-semibold text-slate-500 tracking-wide">
-          Customer &amp; Dealership
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold text-slate-500 tracking-wide">
+            Linked PDI ID &amp; Customer Identity
+          </h3>
+          {(vehicle.pdiId || vehicle.customerId) && (
+            <div className="text-xs font-mono tabular-nums text-slate-600 flex flex-wrap items-center gap-2">
+              {vehicle.pdiId && (
+                <span>
+                  PDI: <strong className="text-slate-900">{vehicle.pdiId}</strong>
+                </span>
+              )}
+              {vehicle.pdiId && vehicle.customerId && (
+                <span aria-hidden="true" className="text-slate-300">
+                  ·
+                </span>
+              )}
+              {vehicle.customerId && (
+                <span>
+                  Customer:{' '}
+                  <strong className="text-slate-900">{vehicle.customerId}</strong>
+                </span>
+              )}
+            </div>
+          )}
+        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
@@ -93,7 +115,7 @@ export function VehicleIntakeSection({
 
           <div>
             <label htmlFor="pdi-whatsapp" className={labelClassName}>
-              WhatsApp Number <span className="text-red-600">*</span>
+              Phone / WhatsApp Number <span className="text-red-600">*</span>
             </label>
             <input
               id="pdi-whatsapp"
@@ -104,6 +126,21 @@ export function VehicleIntakeSection({
               value={vehicle.whatsappNumber}
               onChange={(e) => onFieldChange('whatsappNumber', e.target.value)}
               className={`${inputClassName} font-mono tabular-nums`}
+            />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label htmlFor="pdi-customer-email" className={labelClassName}>
+              Customer Email ID <span className="text-red-600">*</span>
+            </label>
+            <input
+              id="pdi-customer-email"
+              type="email"
+              autoComplete="email"
+              placeholder="e.g. rohan.deshmukh@example.com"
+              value={vehicle.customerEmail}
+              onChange={(e) => onFieldChange('customerEmail', e.target.value)}
+              className={inputClassName}
             />
           </div>
         </div>

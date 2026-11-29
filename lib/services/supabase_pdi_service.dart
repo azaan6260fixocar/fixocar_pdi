@@ -189,6 +189,9 @@ class PdiInspectionSession {
     required this.vehicleColor,
     required this.odometerKm,
     required this.powertrain,
+    this.pdiCode,
+    this.customerCode,
+    this.customerEmail,
     this.technicianId,
     this.vinOdometerPhotoPath,
     this.toolChecks = const <String, bool>{},
@@ -203,6 +206,9 @@ class PdiInspectionSession {
   });
 
   final String sessionId;
+  final String? pdiCode;
+  final String? customerCode;
+  final String? customerEmail;
   final String? technicianId;
   final String customerName;
   final String customerPhone;
@@ -273,6 +279,39 @@ class SupabasePdiService {
 
   SupabaseClient get client => _injectedClient ?? Supabase.instance.client;
 
+  /// Signs in a technician via Supabase email/password authentication.
+  Future<AuthResponse> signInTechnician({
+    required String email,
+    required String password,
+  }) {
+    return client.auth.signInWithPassword(
+      email: email.trim(),
+      password: password,
+    );
+  }
+
+  /// Signs out the currently authenticated technician.
+  Future<void> signOutTechnician() async {
+    await client.auth.signOut();
+  }
+
+  /// Fetches PDI requests allotted to [technicianEmail] joined with customer records.
+  Future<List<Map<String, dynamic>>> fetchAllottedRequestsRaw({
+    required String technicianEmail,
+  }) async {
+    final rows = await client
+        .from('pdi_requests')
+        .select(
+          'id, pdi_code, dealership_or_location, scheduled_at, '
+          'vehicle_make, vehicle_model, vehicle_variant, vehicle_vin, '
+          'vehicle_color, odometer_km, powertrain, status, notes, '
+          'pdi_customers(customer_code, full_name, email, phone)',
+        )
+        .eq('technician_email', technicianEmail.trim().toLowerCase())
+        .order('scheduled_at', ascending: true);
+    return List<Map<String, dynamic>>.from(rows as List<dynamic>);
+  }
+
   /// Uploads a local photo or walk-around video file to the private `pdi-media` bucket.
   /// Returns the canonical storage object path (`<prefix>/<sessionId>/<folder>/<file>`).
   Future<String> uploadMediaFile({
@@ -339,6 +378,14 @@ class SupabasePdiService {
     // 2. Upsert parent `pdi_inspections` record on `session_id`
     final inspectionPayload = <String, dynamic>{
       'session_id': session.sessionId,
+      if (session.pdiCode != null && session.pdiCode!.trim().isNotEmpty)
+        'pdi_code': session.pdiCode!.trim(),
+      if (session.customerCode != null &&
+          session.customerCode!.trim().isNotEmpty)
+        'customer_code': session.customerCode!.trim(),
+      if (session.customerEmail != null &&
+          session.customerEmail!.trim().isNotEmpty)
+        'customer_email': session.customerEmail!.trim().toLowerCase(),
       'technician_id': activeUid ?? session.technicianId,
       'customer_name': session.customerName.trim(),
       'customer_phone': session.customerPhone.trim(),

@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../models/pdi_models.dart';
+import '../services/camera_capture_service.dart';
 
 class Step1IntakeScreen extends StatelessWidget {
   const Step1IntakeScreen({
@@ -16,11 +19,39 @@ class Step1IntakeScreen extends StatelessWidget {
   final VoidCallback onQuickFillSample;
   final VoidCallback onProceed;
 
+  Future<void> _captureVinPhoto(
+    BuildContext context, {
+    required bool fromCamera,
+  }) async {
+    final result = fromCamera
+        ? await CameraCaptureService.capturePhotoFromCamera()
+        : await CameraCaptureService.pickPhotoFromGallery();
+
+    if (result.cancelled) return;
+
+    if (!result.hasFile) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result.errorMessage ?? 'Unable to capture VIN photo.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
+    onChanged(state.copyWith(vinPhotoPath: result.path));
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isEv = state.powertrain == PowertrainType.ev;
     final baseline = state.parsedBaselineVolts;
+    final hasRealVinFile =
+        CameraCaptureService.isExistingLocalFile(state.vinPhotoPath);
     final batteryHint = baseline == null
         ? 'Healthy resting 12V range: ~12.4V – 12.7V'
         : (baseline >= 12.4 && baseline <= 12.8
@@ -44,7 +75,7 @@ class Step1IntakeScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Capture customer details, VIN plate photo, and confirm calibrated instruments.',
+                    'Confirm linked PDI & Customer ID, capture VIN photo via camera, and verify calibrated tools.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -59,7 +90,41 @@ class Step1IntakeScreen extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
+
+        // Linked Unique PDI ID & Customer ID Strip
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0F172A),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Wrap(
+            spacing: 14,
+            runSpacing: 6,
+            children: <Widget>[
+              Text(
+                'PDI ID: ${state.pdiId}',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontFamily: 'monospace',
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                'Customer ID: ${state.customerId}',
+                style: const TextStyle(
+                  color: Color(0xFF38BDF8),
+                  fontFamily: 'monospace',
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
 
         // Section 1: Customer & Vehicle Intake
         Card(
@@ -82,7 +147,14 @@ class Step1IntakeScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
                 _SyncedField(
-                  label: 'WhatsApp Number *',
+                  label: 'Customer Email ID *',
+                  value: state.customerEmail,
+                  keyboardType: TextInputType.emailAddress,
+                  onChanged: (v) => onChanged(state.copyWith(customerEmail: v)),
+                ),
+                const SizedBox(height: 10),
+                _SyncedField(
+                  label: 'Customer Phone / WhatsApp *',
                   value: state.whatsappNumber,
                   keyboardType: TextInputType.phone,
                   onChanged: (v) =>
@@ -160,7 +232,7 @@ class Step1IntakeScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 14),
                 Text(
-                  'Powertrain Architecture',
+                  'Powertrain Architecture (Adapts Checklist)',
                   style: theme.textTheme.labelLarge,
                 ),
                 const SizedBox(height: 8),
@@ -218,8 +290,8 @@ class Step1IntakeScreen extends StatelessWidget {
                           children: <Widget>[
                             Text(
                               isEv
-                                  ? 'EV High-Voltage Protocol Active'
-                                  : '${state.powertrain.code} Mechanical Protocol Active',
+                                  ? 'EV Checklist Active (No Engine / Clutch Items)'
+                                  : '${state.powertrain.code} Mechanical Checklist Active',
                               style: theme.textTheme.labelLarge?.copyWith(
                                 fontWeight: FontWeight.w700,
                               ),
@@ -227,8 +299,8 @@ class Step1IntakeScreen extends StatelessWidget {
                             const SizedBox(height: 2),
                             Text(
                               isEv
-                                  ? 'Includes underbody HV battery skid plate check, CCS2 charging port seal, and orange HV loom routing.'
-                                  : 'Includes engine bay fluid levels, belt & hose clamps, and clutch / AMT actuator seepage checks.',
+                                  ? 'Excludes engine oil, clutch, misfire & gearbox checks. Adds HV battery skid plate, CCS2 charging port, HV orange loom, inverter coolant & regen checks alongside common body/suspension/steering/brakes.'
+                                  : 'Includes engine oil, clutch/gearbox, misfire, noise & fluid checks alongside common body, electrical, suspension, steering & brake checks.',
                               style: theme.textTheme.bodySmall,
                             ),
                           ],
@@ -243,7 +315,7 @@ class Step1IntakeScreen extends StatelessWidget {
         ),
         const SizedBox(height: 12),
 
-        // VIN / Odometer Photo Capture Card
+        // VIN / Odometer Photo Capture Card (Real Device Camera)
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -270,7 +342,18 @@ class Step1IntakeScreen extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 10),
-                if (state.vinPhotoPath != null)
+                if (hasRealVinFile) ...<Widget>[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.file(
+                      File(state.vinPhotoPath!),
+                      width: double.infinity,
+                      height: 180,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ] else if (state.vinPhotoPath != null) ...<Widget>[
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
@@ -291,31 +374,37 @@ class Step1IntakeScreen extends StatelessWidget {
                         ),
                       ],
                     ),
-                  )
-                else
+                  ),
+                  const SizedBox(height: 8),
+                ] else
                   Text(
-                    'Attach a local photo of the stamped chassis VIN and live odometer readout before starting panel capture.',
+                    'Tap Open Camera to photograph the stamped chassis VIN plate and live odometer readout.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
-                const SizedBox(height: 12),
-                FilledButton.tonalIcon(
-                  onPressed: () {
-                    final stamp = DateTime.now().millisecondsSinceEpoch;
-                    onChanged(
-                      state.copyWith(
-                        vinPhotoPath:
-                            'local://captures/${state.sessionId}/vin_odometer_$stamp.jpg',
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    FilledButton.icon(
+                      onPressed: () =>
+                          _captureVinPhoto(context, fromCamera: true),
+                      icon: const Icon(Icons.camera_alt),
+                      label: Text(
+                        state.vinPhotoPath == null
+                            ? 'Open Camera for VIN Photo'
+                            : 'Retake with Camera',
                       ),
-                    );
-                  },
-                  icon: const Icon(Icons.camera_alt),
-                  label: Text(
-                    state.vinPhotoPath == null
-                        ? 'Capture VIN & Odometer Photo'
-                        : 'Retake VIN & Odometer Photo',
-                  ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          _captureVinPhoto(context, fromCamera: false),
+                      icon: const Icon(Icons.photo_library_outlined, size: 18),
+                      label: const Text('Gallery'),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -370,7 +459,7 @@ class Step1IntakeScreen extends StatelessWidget {
         FilledButton.icon(
           onPressed: state.isStep1Complete ? onProceed : null,
           icon: const Icon(Icons.arrow_forward),
-          label: const Text('Proceed to Panel Capture (22 Panels)'),
+          label: const Text('Proceed to Physical Inspection Segments'),
           style: FilledButton.styleFrom(
             minimumSize: const Size.fromHeight(50),
           ),
@@ -378,7 +467,7 @@ class Step1IntakeScreen extends StatelessWidget {
         if (!state.isStep1Complete) ...<Widget>[
           const SizedBox(height: 8),
           Text(
-            'Complete all required vehicle fields, attach the VIN/odometer photo, confirm all 5 diagnostic tools, and enter 12V baseline voltage to continue.',
+            'Complete all required customer (name, email, phone) & vehicle fields, capture the VIN photo, confirm all 5 tools, and enter 12V baseline voltage to continue.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.error,
             ),

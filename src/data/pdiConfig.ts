@@ -149,7 +149,10 @@ export const POWERTRAIN_PROTOCOLS: Record<PowertrainType, PowertrainProtocol> = 
 };
 
 export const INITIAL_VEHICLE_DATA: VehicleIntakeData = {
+  pdiId: '',
+  customerId: '',
   customerName: '',
+  customerEmail: '',
   whatsappNumber: '',
   inspectionLocation: '',
   make: '',
@@ -181,7 +184,10 @@ export const SAMPLE_PRESETS: Array<{ label: string; state: Step1IntakeState }> =
     label: 'EV Sample (VW ID.4 Pro)',
     state: {
       vehicle: {
+        pdiId: 'PDI-2026-4801',
+        customerId: 'CUST-10482',
         customerName: 'Rohan Deshmukh',
+        customerEmail: 'rohan.deshmukh@example.com',
         whatsappNumber: '+91 98204 51732',
         inspectionLocation: 'Apex Volkswagen Delivery Bay — Bengaluru',
         make: 'Volkswagen',
@@ -213,7 +219,10 @@ export const SAMPLE_PRESETS: Array<{ label: string; state: Step1IntakeState }> =
     label: 'ICE Sample (BMW X3 xDrive30i)',
     state: {
       vehicle: {
+        pdiId: 'PDI-2026-4802',
+        customerId: 'CUST-10519',
         customerName: 'Ananya Kulkarni',
+        customerEmail: 'ananya.kulkarni@example.com',
         whatsappNumber: '+91 98451 62089',
         inspectionLocation: 'Navnit Motors Stockyard — Hosur Road',
         make: 'BMW',
@@ -245,7 +254,10 @@ export const SAMPLE_PRESETS: Array<{ label: string; state: Step1IntakeState }> =
     label: 'AMT Sample (Tata Nexon Fearless)',
     state: {
       vehicle: {
+        pdiId: 'PDI-2026-4803',
+        customerId: 'CUST-10544',
         customerName: 'Vikramaditya Nair',
+        customerEmail: 'vikram.nair@example.com',
         whatsappNumber: '+91 97412 88340',
         inspectionLocation: 'KHT Motors PDI Yard — Whitefield',
         make: 'Tata',
@@ -332,11 +344,12 @@ export function assessBaselineVoltage(rawValue: string): VoltageAssessment {
 }
 
 const REQUIRED_VEHICLE_FIELD_LABELS: Array<{
-  key: keyof Omit<VehicleIntakeData, 'powertrain'>;
+  key: keyof Omit<VehicleIntakeData, 'powertrain' | 'pdiId' | 'customerId'>;
   label: string;
 }> = [
   { key: 'customerName', label: 'Customer Name' },
-  { key: 'whatsappNumber', label: 'WhatsApp Number' },
+  { key: 'customerEmail', label: 'Customer Email ID' },
+  { key: 'whatsappNumber', label: 'WhatsApp / Phone Number' },
   { key: 'inspectionLocation', label: 'Inspection Location / Dealership' },
   { key: 'make', label: 'Make' },
   { key: 'model', label: 'Model' },
@@ -351,13 +364,15 @@ export function validateStep1(state: Step1IntakeState): Step1ValidationSummary {
   let vehicleFieldsCompleted = 0;
 
   for (const field of REQUIRED_VEHICLE_FIELD_LABELS) {
-    const raw = state.vehicle[field.key].trim();
+    const raw = (state.vehicle[field.key] ?? '').trim();
     const isValid =
       field.key === 'odometerKm'
         ? raw !== '' && !Number.isNaN(Number(raw)) && Number(raw) >= 0
         : field.key === 'vinNumber'
           ? raw.length >= 6
-          : raw.length > 0;
+          : field.key === 'customerEmail'
+            ? raw.includes('@') && raw.includes('.')
+            : raw.length > 0;
 
     if (isValid) {
       vehicleFieldsCompleted += 1;

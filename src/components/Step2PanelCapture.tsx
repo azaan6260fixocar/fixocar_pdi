@@ -42,10 +42,10 @@ import {
 import {
   ELECTRICAL_CHECK_ITEMS,
   EXTERIOR_SIDES,
-  FLUID_CHECK_ITEMS,
+  getFluidItemsForPowertrain,
+  getMechanicalItemsForPowertrain,
   isElectricalFlagged,
   isFluidFlagged,
-  MECHANICAL_CHECK_ITEMS,
   PANEL_TO_PAINT_ID,
 } from '../data/segmentsConfig';
 import { analyzePaintPanel } from '../data/metersConfig';
@@ -164,18 +164,23 @@ export function Step2PanelCapture({
       isElectricalFlagged(segmentsState.electricals[i.id])
     ).length;
 
+    const activeFluids = getFluidItemsForPowertrain(intakeState.vehicle.powertrain);
+    const activeMechanical = getMechanicalItemsForPowertrain(
+      intakeState.vehicle.powertrain
+    );
+
     const mechChecked =
-      FLUID_CHECK_ITEMS.filter(
+      activeFluids.filter(
         (f) => segmentsState.fluids[f.id]?.level !== 'Pending'
       ).length +
-      MECHANICAL_CHECK_ITEMS.filter(
+      activeMechanical.filter(
         (m) => segmentsState.mechanical[m.id]?.status !== 'Pending'
       ).length;
     const mechIssues =
-      FLUID_CHECK_ITEMS.filter((f) =>
+      activeFluids.filter((f) =>
         isFluidFlagged(segmentsState.fluids[f.id])
       ).length +
-      MECHANICAL_CHECK_ITEMS.filter(
+      activeMechanical.filter(
         (m) => segmentsState.mechanical[m.id]?.status === 'Issue'
       ).length;
 
@@ -190,10 +195,10 @@ export function Step2PanelCapture({
       electricalChecked,
       electricalIssues,
       mechChecked,
-      mechTotal: FLUID_CHECK_ITEMS.length + MECHANICAL_CHECK_ITEMS.length,
+      mechTotal: activeFluids.length + activeMechanical.length,
       mechIssues,
     };
-  }, [panelsState, segmentsState]);
+  }, [panelsState, segmentsState, intakeState.vehicle.powertrain]);
 
   const mlExportPayload = useMemo(() => {
     const annotations = TWENTY_TWO_PANELS.flatMap((panel) => {
@@ -279,6 +284,22 @@ export function Step2PanelCapture({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <span>Step 2 of 5</span>
+            {intakeState.vehicle.pdiId && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono font-semibold text-slate-800">
+                  {intakeState.vehicle.pdiId}
+                </span>
+              </>
+            )}
+            {intakeState.vehicle.customerId && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono text-slate-600">
+                  {intakeState.vehicle.customerId}
+                </span>
+              </>
+            )}
             <span aria-hidden="true">·</span>
             <span className="font-medium text-slate-700">
               {intakeState.vehicle.make} {intakeState.vehicle.model}
@@ -424,7 +445,11 @@ export function Step2PanelCapture({
         >
           <span className="inline-flex items-center gap-2 text-sm font-semibold whitespace-nowrap">
             <Wrench className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
-            <span>3. Mechanical &amp; Fluids</span>
+            <span>
+              {intakeState.vehicle.powertrain === 'EV'
+                ? '3. EV Drivetrain & Chassis'
+                : '3. Mechanical & Fluids'}
+            </span>
           </span>
           <span className="text-xs font-mono tabular-nums text-slate-500 whitespace-nowrap">
             {summary.mechChecked}/{summary.mechTotal}
@@ -694,6 +719,7 @@ export function Step2PanelCapture({
       {activeSegment === 'electricals' && (
         <div className="mt-6">
           <ElectricalsSegmentView
+            powertrain={intakeState.vehicle.powertrain}
             electricals={segmentsState.electricals}
             onUpdateStatus={onUpdateElectricalStatus}
             onUpdateNote={onUpdateElectricalNote}
@@ -703,10 +729,11 @@ export function Step2PanelCapture({
         </div>
       )}
 
-      {/* SEGMENT 3: MECHANICAL, FLUID LEVELS, LEAKS, ENGINE, CLUTCH & BRAKES */}
+      {/* SEGMENT 3: POWERTRAIN-ADAPTIVE EV DRIVETRAIN OR ICE MECHANICAL + COMMON CHASSIS */}
       {activeSegment === 'mechanical' && (
         <div className="mt-6">
           <MechanicalSegmentView
+            powertrain={intakeState.vehicle.powertrain}
             fluids={segmentsState.fluids}
             mechanical={segmentsState.mechanical}
             onUpdateFluidLevel={onUpdateFluidLevel}

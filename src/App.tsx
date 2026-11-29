@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { ArrowLeft, RotateCcw } from 'lucide-react';
 import {
   INITIAL_STEP1_STATE,
   SAMPLE_PRESETS,
@@ -22,6 +22,7 @@ import {
   createSampleSegmentsState,
   ELECTRICAL_CHECK_ITEMS,
 } from './data/segmentsConfig';
+import { INITIAL_ALLOTTED_PDI_REQUESTS } from './data/pdiRequestsData';
 import {
   AcousticEvent,
   CheckStatus,
@@ -37,10 +38,12 @@ import {
   OrvmDirections,
   PanelPhotoCapture,
   PanelVideoCapture,
+  PdiRequestRecord,
   Step1IntakeState,
   Step2PanelsState,
   Step3MetersState,
   Step4RoadTrialState,
+  TechnicianSession,
   ToolId,
   TyreConditionReading,
   TyrePositionId,
@@ -48,6 +51,8 @@ import {
   VinOdometerPhoto,
 } from './types/pdi';
 import { ActiveStep, TopBar } from './components/TopBar';
+import { TechnicianLoginPage } from './components/TechnicianLoginPage';
+import { AllottedPdiListPage } from './components/AllottedPdiListPage';
 import { VehicleIntakeSection } from './components/VehicleIntakeSection';
 import { ToolReadinessSection } from './components/ToolReadinessSection';
 import { ReadinessGateCard } from './components/ReadinessGateCard';
@@ -63,27 +68,186 @@ import {
   TechnicianProfile,
 } from './config/appConfig';
 
-const STEP1_STORAGE_KEY = 'baycheck_pdi_step1_draft_v1';
-const STEP2_STORAGE_KEY = 'baycheck_pdi_step2_panels_v1';
-const STEP2_SEGMENTS_STORAGE_KEY = 'baycheck_pdi_step2_segments_v1';
-const STEP3_STORAGE_KEY = 'baycheck_pdi_step3_meters_v1';
-const STEP4_STORAGE_KEY = 'baycheck_pdi_step4_road_trial_v1';
+const PDI_REQUESTS_STORAGE_KEY = 'baycheck_pdi_requests_queue_v2';
 const TECH_PROFILE_STORAGE_KEY = 'baycheck_pdi_technician_profile_v1';
 
-function loadSavedSegmentsDraft(): InspectionSegmentsState {
-  const base = createInitialSegmentsState();
+interface SavedPdiDraft {
+  intake: Step1IntakeState;
+  panels: Step2PanelsState;
+  segments: InspectionSegmentsState;
+  meters: Step3MetersState;
+  roadTrial: Step4RoadTrialState;
+}
+
+function getDraftStorageKey(pdiId: string): string {
+  return `baycheck_pdi_draft_${pdiId}`;
+}
+
+function loadSavedRequestsQueue(): PdiRequestRecord[] {
   try {
-    const raw = window.localStorage.getItem(STEP2_SEGMENTS_STORAGE_KEY);
-    if (!raw) return base;
-    const parsed = JSON.parse(raw) as Partial<InspectionSegmentsState>;
-    return {
-      sides: { ...base.sides, ...(parsed.sides ?? {}) },
-      electricals: { ...base.electricals, ...(parsed.electricals ?? {}) },
-      fluids: { ...base.fluids, ...(parsed.fluids ?? {}) },
-      mechanical: { ...base.mechanical, ...(parsed.mechanical ?? {}) },
-    };
+    const raw = window.localStorage.getItem(PDI_REQUESTS_STORAGE_KEY);
+    if (!raw) return INITIAL_ALLOTTED_PDI_REQUESTS;
+    const parsed = JSON.parse(raw) as PdiRequestRecord[];
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return INITIAL_ALLOTTED_PDI_REQUESTS;
+    }
+    return parsed;
   } catch {
-    return base;
+    return INITIAL_ALLOTTED_PDI_REQUESTS;
+  }
+}
+
+function buildInitialIntakeFromRequest(req: PdiRequestRecord): Step1IntakeState {
+  return {
+    vehicle: {
+      pdiId: req.pdiId,
+      customerId: req.customer.customerId,
+      customerName: req.customer.name,
+      customerEmail: req.customer.email,
+      whatsappNumber: req.customer.phone,
+      inspectionLocation: req.dealershipLocation,
+      make: req.make,
+      model: req.model,
+      variant: req.variant,
+      color: req.color,
+      odometerKm: req.odometerKm,
+      vinNumber: req.vinNumber,
+      powertrain: req.powertrain,
+    },
+    vinPhoto: null,
+    tools: { ...INITIAL_STEP1_STATE.tools },
+    baselineVoltageV: '',
+  };
+}
+
+function loadSavedDraftForRequest(req: PdiRequestRecord): SavedPdiDraft {
+  const defaultIntake = buildInitialIntakeFromRequest(req);
+  const defaultPanels = createInitialPanelsState();
+  const defaultSegments = createInitialSegmentsState();
+  const defaultMeters = createInitialStep3State('');
+  const defaultRoadTrial = createInitialStep4State();
+
+  try {
+    const raw = window.localStorage.getItem(getDraftStorageKey(req.pdiId));
+    if (!raw) {
+      return {
+        intake: defaultIntake,
+        panels: defaultPanels,
+        segments: defaultSegments,
+        meters: defaultMeters,
+        roadTrial: defaultRoadTrial,
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<SavedPdiDraft>;
+
+    const intake: Step1IntakeState = {
+      vehicle: {
+        ...defaultIntake.vehicle,
+        ...(parsed.intake?.vehicle ?? {}),
+        pdiId: req.pdiId,
+        customerId: req.customer.customerId,
+      },
+      vinPhoto: parsed.intake?.vinPhoto ?? null,
+      tools: {
+        ...defaultIntake.tools,
+        ...(parsed.intake?.tools ?? {}),
+      },
+      baselineVoltageV:
+        typeof parsed.intake?.baselineVoltageV === 'string'
+          ? parsed.intake.baselineVoltageV
+          : '',
+    };
+
+    const panels: Step2PanelsState = { ...defaultPanels };
+    if (parsed.panels) {
+      for (const key of Object.keys(panels)) {
+        const saved = parsed.panels[key];
+        if (saved) {
+          panels[key] = {
+            panelId: key,
+            markedClean: Boolean(saved.markedClean),
+            photos: Array.isArray(saved.photos) ? saved.photos : [],
+            videos: Array.isArray(saved.videos) ? saved.videos : [],
+            imperfections: Array.isArray(saved.imperfections)
+              ? saved.imperfections
+              : [],
+          };
+        }
+      }
+    }
+
+    const segments: InspectionSegmentsState = {
+      sides: { ...defaultSegments.sides, ...(parsed.segments?.sides ?? {}) },
+      electricals: {
+        ...defaultSegments.electricals,
+        ...(parsed.segments?.electricals ?? {}),
+      },
+      fluids: { ...defaultSegments.fluids, ...(parsed.segments?.fluids ?? {}) },
+      mechanical: {
+        ...defaultSegments.mechanical,
+        ...(parsed.segments?.mechanical ?? {}),
+      },
+    };
+
+    const metersBase = createInitialStep3State(intake.baselineVoltageV);
+    const mergedPaint = { ...metersBase.paint };
+    if (parsed.meters?.paint) {
+      for (const id of Object.keys(mergedPaint)) {
+        if (parsed.meters.paint[id]) {
+          mergedPaint[id] = { ...mergedPaint[id], ...parsed.meters.paint[id] };
+        }
+      }
+    }
+    const mergedTyres = { ...metersBase.tyres };
+    if (parsed.meters?.tyres) {
+      for (const pos of Object.keys(mergedTyres) as TyrePositionId[]) {
+        if (parsed.meters.tyres[pos]) {
+          mergedTyres[pos] = { ...mergedTyres[pos], ...parsed.meters.tyres[pos] };
+        }
+      }
+    }
+    const meters: Step3MetersState = {
+      paint: mergedPaint,
+      tyres: mergedTyres,
+      batteryObd: {
+        ...metersBase.batteryObd,
+        ...(parsed.meters?.batteryObd ?? {}),
+        dtcs: Array.isArray(parsed.meters?.batteryObd?.dtcs)
+          ? parsed.meters.batteryObd.dtcs
+          : [],
+      },
+    };
+
+    const roadTrial: Step4RoadTrialState = {
+      prompts: {
+        ...defaultRoadTrial.prompts,
+        ...(parsed.roadTrial?.prompts ?? {}),
+      },
+      durationSeconds:
+        typeof parsed.roadTrial?.durationSeconds === 'number'
+          ? parsed.roadTrial.durationSeconds
+          : 0,
+      waveformBars: Array.isArray(parsed.roadTrial?.waveformBars)
+        ? parsed.roadTrial.waveformBars
+        : [],
+      events: Array.isArray(parsed.roadTrial?.events)
+        ? parsed.roadTrial.events
+        : [],
+      audioFilePath:
+        typeof parsed.roadTrial?.audioFilePath === 'string'
+          ? parsed.roadTrial.audioFilePath
+          : null,
+    };
+
+    return { intake, panels, segments, meters, roadTrial };
+  } catch {
+    return {
+      intake: defaultIntake,
+      panels: defaultPanels,
+      segments: defaultSegments,
+      meters: defaultMeters,
+      roadTrial: defaultRoadTrial,
+    };
   }
 }
 
@@ -107,142 +271,29 @@ function loadSavedTechnicianProfile(): TechnicianProfile {
   }
 }
 
-function loadSavedStep1Draft(): Step1IntakeState {
-  try {
-    const raw = window.localStorage.getItem(STEP1_STORAGE_KEY);
-    if (!raw) return INITIAL_STEP1_STATE;
-    const parsed = JSON.parse(raw) as Partial<Step1IntakeState>;
-    return {
-      vehicle: {
-        ...INITIAL_STEP1_STATE.vehicle,
-        ...(parsed.vehicle ?? {}),
-      },
-      vinPhoto: parsed.vinPhoto ?? null,
-      tools: {
-        ...INITIAL_STEP1_STATE.tools,
-        ...(parsed.tools ?? {}),
-      },
-      baselineVoltageV:
-        typeof parsed.baselineVoltageV === 'string'
-          ? parsed.baselineVoltageV
-          : '',
-    };
-  } catch {
-    return INITIAL_STEP1_STATE;
-  }
-}
-
-function loadSavedStep2Draft(): Step2PanelsState {
-  const base = createInitialPanelsState();
-  try {
-    const raw = window.localStorage.getItem(STEP2_STORAGE_KEY);
-    if (!raw) return base;
-    const parsed = JSON.parse(raw) as Step2PanelsState;
-    for (const key of Object.keys(base)) {
-      if (parsed[key]) {
-        base[key] = {
-          panelId: key,
-          markedClean: Boolean(parsed[key].markedClean),
-          photos: Array.isArray(parsed[key].photos) ? parsed[key].photos : [],
-          videos: Array.isArray(parsed[key].videos) ? parsed[key].videos : [],
-          imperfections: Array.isArray(parsed[key].imperfections)
-            ? parsed[key].imperfections
-            : [],
-        };
-      }
-    }
-    return base;
-  } catch {
-    return base;
-  }
-}
-
-function loadSavedStep3Draft(fallbackVoltage: string): Step3MetersState {
-  const base = createInitialStep3State(fallbackVoltage);
-  try {
-    const raw = window.localStorage.getItem(STEP3_STORAGE_KEY);
-    if (!raw) return base;
-    const parsed = JSON.parse(raw) as Partial<Step3MetersState>;
-    const mergedPaint = { ...base.paint };
-    if (parsed.paint) {
-      for (const id of Object.keys(mergedPaint)) {
-        if (parsed.paint[id]) {
-          mergedPaint[id] = {
-            ...mergedPaint[id],
-            ...parsed.paint[id],
-          };
-        }
-      }
-    }
-
-    const mergedTyres = { ...base.tyres };
-    if (parsed.tyres) {
-      for (const pos of Object.keys(mergedTyres) as TyrePositionId[]) {
-        if (parsed.tyres[pos]) {
-          mergedTyres[pos] = {
-            ...mergedTyres[pos],
-            ...parsed.tyres[pos],
-          };
-        }
-      }
-    }
-
-    return {
-      paint: mergedPaint,
-      tyres: mergedTyres,
-      batteryObd: {
-        ...base.batteryObd,
-        ...(parsed.batteryObd ?? {}),
-        dtcs: Array.isArray(parsed.batteryObd?.dtcs)
-          ? parsed.batteryObd.dtcs
-          : [],
-      },
-    };
-  } catch {
-    return base;
-  }
-}
-
-function loadSavedStep4Draft(): Step4RoadTrialState {
-  const base = createInitialStep4State();
-  try {
-    const raw = window.localStorage.getItem(STEP4_STORAGE_KEY);
-    if (!raw) return base;
-    const parsed = JSON.parse(raw) as Partial<Step4RoadTrialState>;
-    return {
-      prompts: {
-        ...base.prompts,
-        ...(parsed.prompts ?? {}),
-      },
-      durationSeconds:
-        typeof parsed.durationSeconds === 'number' ? parsed.durationSeconds : 0,
-      waveformBars: Array.isArray(parsed.waveformBars)
-        ? parsed.waveformBars
-        : [],
-      events: Array.isArray(parsed.events) ? parsed.events : [],
-      audioFilePath:
-        typeof parsed.audioFilePath === 'string' ? parsed.audioFilePath : null,
-    };
-  } catch {
-    return base;
-  }
-}
-
 export default function App() {
-  const [intakeState, setIntakeState] = useState<Step1IntakeState>(() =>
-    loadSavedStep1Draft()
+  // Home Flow State: Login Page -> Allotted PDI Queue -> Active PDI Inspection
+  const [technicianSession, setTechnicianSession] =
+    useState<TechnicianSession | null>(null);
+  const [pdiRequests, setPdiRequests] = useState<PdiRequestRecord[]>(() =>
+    loadSavedRequestsQueue()
+  );
+  const [activePdiId, setActivePdiId] = useState<string | null>(null);
+
+  const [intakeState, setIntakeState] = useState<Step1IntakeState>(
+    INITIAL_STEP1_STATE
   );
   const [panelsState, setPanelsState] = useState<Step2PanelsState>(() =>
-    loadSavedStep2Draft()
+    createInitialPanelsState()
   );
   const [segmentsState, setSegmentsState] = useState<InspectionSegmentsState>(
-    () => loadSavedSegmentsDraft()
+    () => createInitialSegmentsState()
   );
   const [metersState, setMetersState] = useState<Step3MetersState>(() =>
-    loadSavedStep3Draft(loadSavedStep1Draft().baselineVoltageV)
+    createInitialStep3State('')
   );
   const [roadTrialState, setRoadTrialState] = useState<Step4RoadTrialState>(
-    () => loadSavedStep4Draft()
+    () => createInitialStep4State()
   );
   const [technicianProfile, setTechnicianProfile] = useState<TechnicianProfile>(
     () => loadSavedTechnicianProfile()
@@ -254,51 +305,44 @@ export default function App() {
 
   const validation = useMemo(() => validateStep1(intakeState), [intakeState]);
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STEP1_STORAGE_KEY, JSON.stringify(intakeState));
-    } catch {
-      // Ignore storage quota limits on large uploaded files
-    }
-  }, [intakeState]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STEP2_STORAGE_KEY, JSON.stringify(panelsState));
-    } catch {
-      // Ignore storage quota limits on large uploaded files
-    }
-  }, [panelsState]);
-
+  // Persist allotted PDI queue statuses/additions
   useEffect(() => {
     try {
       window.localStorage.setItem(
-        STEP2_SEGMENTS_STORAGE_KEY,
-        JSON.stringify(segmentsState)
+        PDI_REQUESTS_STORAGE_KEY,
+        JSON.stringify(pdiRequests)
       );
     } catch {
       // Ignore storage quota limits
     }
-  }, [segmentsState]);
+  }, [pdiRequests]);
 
+  // Persist active PDI inspection draft keyed by unique pdiId
   useEffect(() => {
+    if (!activePdiId) return;
     try {
-      window.localStorage.setItem(STEP3_STORAGE_KEY, JSON.stringify(metersState));
-    } catch {
-      // Ignore storage quota limits
-    }
-  }, [metersState]);
-
-  useEffect(() => {
-    try {
+      const payload: SavedPdiDraft = {
+        intake: intakeState,
+        panels: panelsState,
+        segments: segmentsState,
+        meters: metersState,
+        roadTrial: roadTrialState,
+      };
       window.localStorage.setItem(
-        STEP4_STORAGE_KEY,
-        JSON.stringify(roadTrialState)
+        getDraftStorageKey(activePdiId),
+        JSON.stringify(payload)
       );
     } catch {
-      // Ignore storage quota limits
+      // Ignore storage quota limits on large uploaded files
     }
-  }, [roadTrialState]);
+  }, [
+    activePdiId,
+    intakeState,
+    panelsState,
+    segmentsState,
+    metersState,
+    roadTrialState,
+  ]);
 
   useEffect(() => {
     try {
@@ -316,6 +360,57 @@ export default function App() {
     const timer = window.setTimeout(() => setSampleNotice(null), 4500);
     return () => window.clearTimeout(timer);
   }, [sampleNotice]);
+
+  // Technician Auth & Allotted Queue handlers
+  const handleTechnicianLogin = (session: TechnicianSession) => {
+    setTechnicianSession(session);
+    setTechnicianProfile({
+      name: session.name,
+      inspectorId: session.technicianId,
+    });
+    setActivePdiId(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleTechnicianSignOut = () => {
+    setActivePdiId(null);
+    setTechnicianSession(null);
+    setSampleNotice(null);
+  };
+
+  const handleStartPdiRequest = (request: PdiRequestRecord) => {
+    const draft = loadSavedDraftForRequest(request);
+    setIntakeState(draft.intake);
+    setPanelsState(draft.panels);
+    setSegmentsState(draft.segments);
+    setMetersState(draft.meters);
+    setRoadTrialState(draft.roadTrial);
+    setActivePdiId(request.pdiId);
+    setActiveStep(request.status === 'Completed' ? 5 : 1);
+    setSampleNotice(null);
+
+    if (request.status === 'Assigned') {
+      setPdiRequests((prev) =>
+        prev.map((item) =>
+          item.pdiId === request.pdiId
+            ? { ...item, status: 'In Progress' }
+            : item
+        )
+      );
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleCreatePdiRequest = (created: PdiRequestRecord) => {
+    setPdiRequests((prev) => [created, ...prev]);
+    handleStartPdiRequest(created);
+  };
+
+  const handleBackToQueue = () => {
+    setActivePdiId(null);
+    setSampleNotice(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   // Step 1 handlers
   const handleVehicleFieldChange = <K extends keyof VehicleIntakeData>(
@@ -902,6 +997,13 @@ export default function App() {
         return prev;
       });
     }
+    if (step === 5 && activePdiId) {
+      setPdiRequests((prev) =>
+        prev.map((item) =>
+          item.pdiId === activePdiId ? { ...item, status: 'Completed' } : item
+        )
+      );
+    }
     setActiveStep(step);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -911,7 +1013,7 @@ export default function App() {
       setPanelsState(createSampleStep2State(intakeState.vehicle.powertrain));
       setSegmentsState(createSampleSegmentsState(intakeState.vehicle.powertrain));
       setSampleNotice(
-        `Loaded sample 4-side photos & colour mismatch, inline panel captures, outer electricals, and mechanical/fluid checks for ${intakeState.vehicle.powertrain} mode.`
+        `Loaded sample 4-side photos & colour mismatch, inline panel captures, outer electricals, and ${intakeState.vehicle.powertrain === 'EV' ? 'EV HV drivetrain & common chassis' : 'mechanical & fluid'} checks for ${intakeState.vehicle.powertrain} mode.`
       );
       return;
     }
@@ -944,40 +1046,49 @@ export default function App() {
       setMetersState(createSampleStep3State(pt, intakeState.baselineVoltageV));
       setRoadTrialState(createSampleStep4State(pt));
       setSampleNotice(
-        `Populated full end-to-end sample findings across Panels, Electricals, Mechanical/Fluids, Paint/Tyres/OBD, and Road Trial Audio.`
+        `Populated full end-to-end sample findings across Panels, Electricals, ${pt === 'EV' ? 'EV Drivetrain/Chassis' : 'Mechanical/Fluids'}, Paint/Tyres/OBD, and Road Trial Audio.`
       );
       return;
     }
 
-    const preset = SAMPLE_PRESETS[samplePresetIndex % SAMPLE_PRESETS.length];
-    setIntakeState({
-      vehicle: { ...preset.state.vehicle },
+    const preset =
+      SAMPLE_PRESETS.find(
+        (p) => p.state.vehicle.powertrain === intakeState.vehicle.powertrain
+      ) ?? SAMPLE_PRESETS[samplePresetIndex % SAMPLE_PRESETS.length];
+    setIntakeState((prev) => ({
+      vehicle: {
+        ...preset.state.vehicle,
+        ...prev.vehicle,
+        pdiId: prev.vehicle.pdiId || preset.state.vehicle.pdiId,
+        customerId: prev.vehicle.customerId || preset.state.vehicle.customerId,
+      },
       vinPhoto: preset.state.vinPhoto ? { ...preset.state.vinPhoto } : null,
       tools: { ...preset.state.tools },
       baselineVoltageV: preset.state.baselineVoltageV,
-    });
+    }));
     setSamplePresetIndex((prev) => (prev + 1) % SAMPLE_PRESETS.length);
     setSampleNotice(
-      `Loaded ${preset.label} — click again to cycle EV, ICE, and AMT presets, or proceed through Steps 2–4.`
+      `Verified tool readiness, baseline 12V voltage, and sample VIN photo for ${intakeState.vehicle.pdiId || preset.label}.`
     );
   };
 
   const handleResetForm = () => {
-    setIntakeState(INITIAL_STEP1_STATE);
+    const activeReq = pdiRequests.find((r) => r.pdiId === activePdiId);
+    setIntakeState(
+      activeReq ? buildInitialIntakeFromRequest(activeReq) : INITIAL_STEP1_STATE
+    );
     setPanelsState(createInitialPanelsState());
     setSegmentsState(createInitialSegmentsState());
     setMetersState(createInitialStep3State(''));
     setRoadTrialState(createInitialStep4State());
     setActiveStep(1);
     setSampleNotice(null);
-    try {
-      window.localStorage.removeItem(STEP1_STORAGE_KEY);
-      window.localStorage.removeItem(STEP2_STORAGE_KEY);
-      window.localStorage.removeItem(STEP2_SEGMENTS_STORAGE_KEY);
-      window.localStorage.removeItem(STEP3_STORAGE_KEY);
-      window.localStorage.removeItem(STEP4_STORAGE_KEY);
-    } catch {
-      // Ignore storage errors
+    if (activePdiId) {
+      try {
+        window.localStorage.removeItem(getDraftStorageKey(activePdiId));
+      } catch {
+        // Ignore storage errors
+      }
     }
   };
 
@@ -997,10 +1108,25 @@ export default function App() {
     }
   };
 
+  // Stage 1: Home Page = Technician Login
+  if (!technicianSession) {
+    return <TechnicianLoginPage onLogin={handleTechnicianLogin} />;
+  }
+
+  // Stage 2: Allotted PDI Request Queue
+  if (!activePdiId) {
+    return (
+      <AllottedPdiListPage
+        technician={technicianSession}
+        requests={pdiRequests}
+        onStartRequest={handleStartPdiRequest}
+        onCreateRequest={handleCreatePdiRequest}
+        onSignOut={handleTechnicianSignOut}
+      />
+    );
+  }
+
   const hasAnyInput =
-    Object.values(intakeState.vehicle).some(
-      (val, idx) => idx !== 9 && String(val).trim().length > 0
-    ) ||
     Boolean(intakeState.vinPhoto) ||
     Object.values(intakeState.tools).some(Boolean) ||
     intakeState.baselineVoltageV.trim().length > 0;
@@ -1012,6 +1138,7 @@ export default function App() {
         step1Ready={validation.isReady}
         onSelectStep={navigateToStep}
         onQuickFillSample={handleQuickFillSample}
+        onBackToQueue={handleBackToQueue}
       />
 
       {sampleNotice && (
@@ -1040,28 +1167,46 @@ export default function App() {
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                 <span>Step 1 of 5</span>
                 <span aria-hidden="true">·</span>
-                <span>Pre-Delivery Inspection</span>
+                <span className="font-mono font-semibold text-slate-800">
+                  {intakeState.vehicle.pdiId}
+                </span>
                 <span aria-hidden="true">·</span>
-                <span>Powertrain: {intakeState.vehicle.powertrain}</span>
+                <span className="font-mono text-slate-600">
+                  {intakeState.vehicle.customerId}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono font-semibold text-blue-700">
+                  {intakeState.vehicle.powertrain}
+                </span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 mt-1 text-balance">
                 Intake &amp; Tool Readiness
               </h1>
               <p className="text-sm text-slate-600 mt-1 max-w-2xl">
-                Log vehicle identity, attach a VIN and odometer verification photo, confirm diagnostic tools, and record the resting 12V battery baseline before panel capture.
+                Verify allotted customer &amp; vehicle details, open camera for VIN and odometer verification, confirm diagnostic tools, and record resting 12V battery voltage.
               </p>
             </div>
 
-            {hasAnyInput && (
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={handleResetForm}
-                className="min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={handleBackToQueue}
+                className="min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Clear Form</span>
+                <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Allotted Queue</span>
               </button>
-            )}
+              {hasAnyInput && (
+                <button
+                  type="button"
+                  onClick={handleResetForm}
+                  className="min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Reset Draft</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Responsive 2-Column Workspace (1440px Desktop) / Ergonomic Stack (Mobile) */}
