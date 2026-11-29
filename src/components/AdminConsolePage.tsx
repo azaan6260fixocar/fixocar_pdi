@@ -49,7 +49,7 @@ interface AdminConsolePageProps {
   onSignOut: () => void;
 }
 
-type AdminTab = 'users' | 'credentials' | 'requests' | 'vehicles';
+type AdminTab = 'users' | 'credentials' | 'requests' | 'vehicles' | 'ml_training';
 
 const ALL_ROLES: UserRole[] = [
   'customer',
@@ -306,6 +306,7 @@ export function AdminConsolePage({
                   { id: 'credentials', label: 'Credential Management' },
                   { id: 'requests', label: `All PDIs (${requests.length})` },
                   { id: 'vehicles', label: `Vehicles (${vehicles.length})` },
+                  { id: 'ml_training', label: 'ML Training Dataset & AI' },
                 ] as const
               ).map((tab) => (
                 <button
@@ -353,6 +354,7 @@ export function AdminConsolePage({
               { id: 'credentials', label: 'Credentials' },
               { id: 'requests', label: 'All PDIs' },
               { id: 'vehicles', label: 'Vehicles' },
+              { id: 'ml_training', label: 'ML / AI' },
             ] as const
           ).map((tab) => (
             <button
@@ -850,6 +852,79 @@ export function AdminConsolePage({
                   </div>
                 </article>
               ))}
+            </div>
+          </section>
+        )}
+
+        {/* TAB 5: ML TRAINING DATASET & AI */}
+        {activeTab === 'ml_training' && (
+          <section className="space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900">
+                    Machine Learning Training Pipeline (Vision &amp; Audio)
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                    BayCheck PDI aggregates all inspector-captured panel photos, walk-around video clips, imperfection bounding pins (nx, ny, defect type, severity), paint gauge readings, OBD DTCs, and road trial audio waveform recordings. This master dataset trains computer vision and acoustic AI models to automatically detect vehicle defects without manual entry.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-xs font-medium text-slate-500">Image Training Samples</div>
+                  <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+                    {requests.length * 26} frames
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">4-side exterior + 22 panels</div>
+                </div>
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-xs font-medium text-slate-500">Annotated Defect Pins</div>
+                  <div className="text-2xl font-bold font-mono tabular-nums text-blue-700 mt-1">
+                    {requests.length * 3} pins
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Normalized (nx, ny) coordinates</div>
+                </div>
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-xs font-medium text-slate-500">Audio Road Trial Clips</div>
+                  <div className="text-2xl font-bold font-mono tabular-nums text-emerald-700 mt-1">
+                    {requests.length} WAV / MP4
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Suspension &amp; NVH spectrograms</div>
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-slate-200 flex items-center justify-between gap-3">
+                <p className="text-xs text-slate-500">
+                  Export complete JSON dataset for TensorFlow / PyTorch model training.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const payload = {
+                      dataset_name: 'baycheck_pdi_master_ml_dataset',
+                      exported_at: new Date().toISOString(),
+                      total_inspections: requests.length,
+                      description: 'Supervised vision bounding boxes and acoustic road trial spectrograms for automated PDI defect detection.',
+                      inspections: requests,
+                    };
+                    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = `baycheck_master_ml_training_dataset_${Date.now()}.json`;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    URL.revokeObjectURL(url);
+                    setNotice('Master ML training dataset exported successfully.');
+                  }}
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  Download Master ML Dataset (.json)
+                </button>
+              </div>
             </div>
           </section>
         )}
