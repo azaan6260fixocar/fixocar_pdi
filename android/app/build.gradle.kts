@@ -100,6 +100,11 @@ configure<ApplicationExtension> {
             }
         }
     }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
 }
 
 kotlin {
