@@ -25,15 +25,20 @@ fun requireSigningProperty(key: String): String? {
 }
 
 val releaseStoreFilePath = requireSigningProperty("storeFile")
+val releaseStoreFile = releaseStoreFilePath?.let { file(it) }
 val releaseStorePassword = requireSigningProperty("storePassword")
 val releaseKeyAlias = requireSigningProperty("keyAlias")
 val releaseKeyPassword = requireSigningProperty("keyPassword")
 
 val isReleaseSigningConfigured = hasKeystoreProperties &&
-    releaseStoreFilePath != null &&
+    releaseStoreFile != null &&
+    releaseStoreFile.exists() &&
+    releaseStoreFile.length() > 0L &&
     releaseStorePassword != null &&
     releaseKeyAlias != null &&
     releaseKeyPassword != null
+
+val allowCiDebugSigning = System.getenv("ALLOW_CI_DEBUG_SIGNING") == "true"
 
 android {
     namespace = "com.baycheck.pdi"
@@ -62,7 +67,7 @@ android {
     signingConfigs {
         if (isReleaseSigningConfigured) {
             create("release") {
-                storeFile = file(releaseStoreFilePath!!)
+                storeFile = releaseStoreFile
                 storePassword = releaseStorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
@@ -87,9 +92,9 @@ android {
                 signingConfigs.getByName("release")
             } else {
                 // Guard against accidentally shipping an unsigned or debug-signed release in CI
-                if (System.getenv("CI") == "true") {
+                if (System.getenv("CI") == "true" && !allowCiDebugSigning) {
                     throw GradleException(
-                        "Missing android/key.properties for CI release build. " +
+                        "Missing android/key.properties or valid keystore for CI release build. " +
                             "Provide signing secrets before building release artifacts."
                     )
                 }

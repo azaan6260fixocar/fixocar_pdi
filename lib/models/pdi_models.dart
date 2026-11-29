@@ -1,0 +1,1018 @@
+import 'dart:convert';
+
+import '../services/app_metadata_service.dart';
+import '../services/supabase_pdi_service.dart';
+
+enum PowertrainType {
+  ice('ICE', 'ICE (Petrol / Diesel)'),
+  amt('AMT', 'AMT / Automatic'),
+  ev('EV', 'EV (High-Voltage)');
+
+  const PowertrainType(this.code, this.label);
+  final String code;
+  final String label;
+}
+
+enum PanelStatus {
+  pending('pending', 'Pending'),
+  clean('clean', 'Clean'),
+  flagged('flagged', 'Flagged');
+
+  const PanelStatus(this.dbValue, this.label);
+  final String dbValue;
+  final String label;
+}
+
+enum DefectCategory {
+  dent('Dent', PdiDefectType.dent),
+  scratch('Scratch', PdiDefectType.scratch),
+  paintBlemish('Paint Blemish / Repaint', PdiDefectType.paintBlemish),
+  chipCrack('Chip / Crack', PdiDefectType.chipCrack),
+  panelGap('Panel Gap', PdiDefectType.panelGap),
+  underbodyScrape('Underbody / Battery Scrape', PdiDefectType.underbodyScrape);
+
+  const DefectCategory(this.label, this.dbType);
+  final String label;
+  final PdiDefectType dbType;
+}
+
+enum DefectSeverity {
+  minor('Minor', PdiSeverity.minor, 3),
+  moderate('Moderate', PdiSeverity.moderate, 7),
+  major('Major', PdiSeverity.major, 15);
+
+  const DefectSeverity(this.label, this.dbSeverity, this.penaltyPoints);
+  final String label;
+  final PdiSeverity dbSeverity;
+  final int penaltyPoints;
+}
+
+class ImperfectionPin {
+  const ImperfectionPin({
+    required this.id,
+    required this.pinNumber,
+    required this.nx,
+    required this.ny,
+    required this.defectType,
+    required this.severity,
+    this.note = '',
+    this.photoPath,
+  });
+
+  final String id;
+  final int pinNumber;
+  final double nx;
+  final double ny;
+  final DefectCategory defectType;
+  final DefectSeverity severity;
+  final String note;
+  final String? photoPath;
+
+  ImperfectionPin copyWith({
+    int? pinNumber,
+    double? nx,
+    double? ny,
+    DefectCategory? defectType,
+    DefectSeverity? severity,
+    String? note,
+    String? photoPath,
+  }) {
+    return ImperfectionPin(
+      id: id,
+      pinNumber: pinNumber ?? this.pinNumber,
+      nx: nx ?? this.nx,
+      ny: ny ?? this.ny,
+      defectType: defectType ?? this.defectType,
+      severity: severity ?? this.severity,
+      note: note ?? this.note,
+      photoPath: photoPath ?? this.photoPath,
+    );
+  }
+
+  Map<String, dynamic> toMlJson() => <String, dynamic>{
+        'pin_number': pinNumber,
+        'defect_type': defectType.dbType.dbValue,
+        'severity': severity.dbSeverity.dbValue,
+        'nx': double.parse(nx.clamp(0.0, 1.0).toStringAsFixed(4)),
+        'ny': double.parse(ny.clamp(0.0, 1.0).toStringAsFixed(4)),
+        'note': note,
+      };
+}
+
+class PanelCaptureRecord {
+  const PanelCaptureRecord({
+    required this.panelKey,
+    required this.panelGroup,
+    required this.title,
+    required this.framingTip,
+    this.status = PanelStatus.pending,
+    this.photoPaths = const <String>[],
+    this.videoPath,
+    this.videoDurationSec = 0,
+    this.notes = '',
+    this.imperfections = const <ImperfectionPin>[],
+  });
+
+  final String panelKey;
+  final String panelGroup;
+  final String title;
+  final String framingTip;
+  final PanelStatus status;
+  final List<String> photoPaths;
+  final String? videoPath;
+  final int videoDurationSec;
+  final String notes;
+  final List<ImperfectionPin> imperfections;
+
+  PanelCaptureRecord copyWith({
+    String? title,
+    String? framingTip,
+    PanelStatus? status,
+    List<String>? photoPaths,
+    String? videoPath,
+    bool clearVideo = false,
+    int? videoDurationSec,
+    String? notes,
+    List<ImperfectionPin>? imperfections,
+  }) {
+    return PanelCaptureRecord(
+      panelKey: panelKey,
+      panelGroup: panelGroup,
+      title: title ?? this.title,
+      framingTip: framingTip ?? this.framingTip,
+      status: status ?? this.status,
+      photoPaths: photoPaths ?? this.photoPaths,
+      videoPath: clearVideo ? null : (videoPath ?? this.videoPath),
+      videoDurationSec: videoDurationSec ?? this.videoDurationSec,
+      notes: notes ?? this.notes,
+      imperfections: imperfections ?? this.imperfections,
+    );
+  }
+}
+
+enum PaintStatus {
+  unmeasured('Pending'),
+  factory('Factory'),
+  thickPolish('Thick / Polish'),
+  repaintAlert('Repaint / Filler Alert');
+
+  const PaintStatus(this.label);
+  final String label;
+}
+
+class PaintPanelReading {
+  const PaintPanelReading({
+    required this.panelKey,
+    required this.panelLabel,
+    this.topUm,
+    this.midUm,
+    this.lowUm,
+  });
+
+  final String panelKey;
+  final String panelLabel;
+  final double? topUm;
+  final double? midUm;
+  final double? lowUm;
+
+  double? get meanUm {
+    final values = <double>[
+      if (topUm != null) topUm!,
+      if (midUm != null) midUm!,
+      if (lowUm != null) lowUm!,
+    ];
+    if (values.isEmpty) return null;
+    final sum = values.fold<double>(0.0, (a, b) => a + b);
+    return sum / values.length;
+  }
+
+  PaintStatus get status {
+    final avg = meanUm;
+    if (avg == null) return PaintStatus.unmeasured;
+    if (avg > 220.0 || avg < 70.0) return PaintStatus.repaintAlert;
+    if (avg > 150.0) return PaintStatus.thickPolish;
+    return PaintStatus.factory;
+  }
+
+  PaintPanelReading copyWith({
+    double? topUm,
+    bool clearTop = false,
+    double? midUm,
+    bool clearMid = false,
+    double? lowUm,
+    bool clearLow = false,
+  }) {
+    return PaintPanelReading(
+      panelKey: panelKey,
+      panelLabel: panelLabel,
+      topUm: clearTop ? null : (topUm ?? this.topUm),
+      midUm: clearMid ? null : (midUm ?? this.midUm),
+      lowUm: clearLow ? null : (lowUm ?? this.lowUm),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'top': topUm,
+        'mid': midUm,
+        'low': lowUm,
+        'mean': meanUm != null ? double.parse(meanUm!.toStringAsFixed(1)) : null,
+        'status': status.name,
+      };
+}
+
+enum TyreSidewallCondition {
+  ok('OK'),
+  bulge('Bulge'),
+  cut('Cut');
+
+  const TyreSidewallCondition(this.label);
+  final String label;
+}
+
+class TyreReading {
+  const TyreReading({
+    required this.positionCode,
+    required this.positionLabel,
+    this.innerMm,
+    this.centerMm,
+    this.outerMm,
+    this.dotCode = '',
+    this.pressurePsi,
+    this.sidewall = TyreSidewallCondition.ok,
+  });
+
+  final String positionCode;
+  final String positionLabel;
+  final double? innerMm;
+  final double? centerMm;
+  final double? outerMm;
+  final String dotCode;
+  final double? pressurePsi;
+  final TyreSidewallCondition sidewall;
+
+  double? get minTreadMm {
+    final values = <double>[
+      if (innerMm != null) innerMm!,
+      if (centerMm != null) centerMm!,
+      if (outerMm != null) outerMm!,
+    ];
+    if (values.isEmpty) return null;
+    return values.reduce((a, b) => a < b ? a : b);
+  }
+
+  bool get hasLowTread => minTreadMm != null && minTreadMm! < 3.0;
+
+  bool get hasSidewallIssue => sidewall != TyreSidewallCondition.ok;
+
+  bool get isFlagged => hasLowTread || hasSidewallIssue;
+
+  TyreReading copyWith({
+    double? innerMm,
+    bool clearInner = false,
+    double? centerMm,
+    bool clearCenter = false,
+    double? outerMm,
+    bool clearOuter = false,
+    String? dotCode,
+    double? pressurePsi,
+    bool clearPressure = false,
+    TyreSidewallCondition? sidewall,
+  }) {
+    return TyreReading(
+      positionCode: positionCode,
+      positionLabel: positionLabel,
+      innerMm: clearInner ? null : (innerMm ?? this.innerMm),
+      centerMm: clearCenter ? null : (centerMm ?? this.centerMm),
+      outerMm: clearOuter ? null : (outerMm ?? this.outerMm),
+      dotCode: dotCode ?? this.dotCode,
+      pressurePsi: clearPressure ? null : (pressurePsi ?? this.pressurePsi),
+      sidewall: sidewall ?? this.sidewall,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'inner_mm': innerMm,
+        'center_mm': centerMm,
+        'outer_mm': outerMm,
+        'dot': dotCode,
+        'psi': pressurePsi,
+        'sidewall': sidewall.label,
+        'flagged': isFlagged,
+      };
+}
+
+class ObdDtcEntry {
+  const ObdDtcEntry({
+    required this.id,
+    required this.code,
+    required this.moduleName,
+    required this.status,
+    this.note = '',
+  });
+
+  final String id;
+  final String code;
+  final String moduleName;
+  final String status; // Active | Pending | Historic
+  final String note;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'code': code,
+        'module': moduleName,
+        'status': status,
+        'note': note,
+      };
+}
+
+class AcousticEvent {
+  const AcousticEvent({
+    required this.id,
+    required this.timestampSeconds,
+    required this.label,
+    this.note = '',
+  });
+
+  final String id;
+  final double timestampSeconds;
+  final String label;
+  final String note;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'timestamp_sec': double.parse(timestampSeconds.toStringAsFixed(1)),
+        'label': label,
+        'note': note,
+      };
+}
+
+class PdiVerdictReport {
+  const PdiVerdictReport({
+    required this.healthScore,
+    required this.verdictLabel,
+    required this.deductions,
+  });
+
+  final int healthScore;
+  final String verdictLabel;
+  final List<String> deductions;
+}
+
+class PdiInspectionState {
+  const PdiInspectionState({
+    required this.sessionId,
+    required this.customerName,
+    required this.whatsappNumber,
+    required this.dealershipLocation,
+    required this.make,
+    required this.model,
+    required this.variant,
+    required this.color,
+    required this.odometerKm,
+    required this.vin,
+    required this.powertrain,
+    required this.vinPhotoPath,
+    required this.toolChecks,
+    required this.baselineBatteryVolts,
+    required this.panels,
+    required this.paintReadings,
+    required this.tyreReadings,
+    required this.batteryRestingVolts,
+    required this.batterySohPct,
+    required this.chargingVolts,
+    required this.obdZeroDtcs,
+    required this.obdDtcs,
+    required this.drivingPrompts,
+    required this.roadTrialAudioPath,
+    required this.roadTrialDurationSec,
+    required this.acousticEvents,
+  });
+
+  final String sessionId;
+  final String customerName;
+  final String whatsappNumber;
+  final String dealershipLocation;
+  final String make;
+  final String model;
+  final String variant;
+  final String color;
+  final String odometerKm;
+  final String vin;
+  final PowertrainType powertrain;
+  final String? vinPhotoPath;
+  final Map<String, bool> toolChecks;
+  final String baselineBatteryVolts;
+
+  final List<PanelCaptureRecord> panels;
+  final List<PaintPanelReading> paintReadings;
+  final List<TyreReading> tyreReadings;
+
+  final String batteryRestingVolts;
+  final String batterySohPct;
+  final String chargingVolts;
+  final bool obdZeroDtcs;
+  final List<ObdDtcEntry> obdDtcs;
+
+  final Map<String, bool> drivingPrompts;
+  final String? roadTrialAudioPath;
+  final int roadTrialDurationSec;
+  final List<AcousticEvent> acousticEvents;
+
+  static const Map<String, String> toolLabels = <String, String>{
+    'paint_gauge': 'Digital Paint Thickness Gauge',
+    'tyre_gauge': 'Digital Tyre Tread Gauge',
+    'multimeter': 'Digital Multimeter',
+    'battery_tester': '12V Battery Tester',
+    'obd_scanner': 'OBD2 Diagnostic Scanner',
+  };
+
+  static const Map<String, String> drivingPromptLabels = <String, String>{
+    'straight_accel': 'Straight Acceleration',
+    'speed_breakers': 'Speed Breakers / Rough Patch',
+    'full_lock_turns': 'Full-Lock Left / Right Turns',
+    'braking_test': 'Braking Test',
+  };
+
+  static const List<String> acousticTagPresets = <String>[
+    'Suspension Clunk / Knock',
+    'Steering Creak / Play',
+    'Brake Squeal / Grind',
+    'Cabin Rattle',
+    'Motor / Gear / Engine Whine',
+  ];
+
+  bool get allToolsChecked =>
+      toolLabels.keys.every((key) => toolChecks[key] == true);
+
+  double? get parsedBaselineVolts =>
+      double.tryParse(baselineBatteryVolts.trim());
+
+  bool get isStep1Complete {
+    final baseline = parsedBaselineVolts;
+    return customerName.trim().isNotEmpty &&
+        whatsappNumber.trim().isNotEmpty &&
+        dealershipLocation.trim().isNotEmpty &&
+        make.trim().isNotEmpty &&
+        model.trim().isNotEmpty &&
+        variant.trim().isNotEmpty &&
+        color.trim().isNotEmpty &&
+        odometerKm.trim().isNotEmpty &&
+        vin.trim().isNotEmpty &&
+        vinPhotoPath != null &&
+        vinPhotoPath!.trim().isNotEmpty &&
+        allToolsChecked &&
+        baseline != null &&
+        baseline >= 9.0 &&
+        baseline <= 16.0;
+  }
+
+  int get totalImperfections => panels.fold<int>(
+        0,
+        (total, panel) => total + panel.imperfections.length,
+      );
+
+  PdiVerdictReport evaluateVerdict() {
+    var score = 100;
+    final deductions = <String>[];
+
+    for (final panel in panels) {
+      for (final pin in panel.imperfections) {
+        score -= pin.severity.penaltyPoints;
+        deductions.add(
+          '${panel.title}: ${pin.defectType.label} (${pin.severity.label}) -${pin.severity.penaltyPoints}',
+        );
+      }
+    }
+
+    for (final paint in paintReadings) {
+      if (paint.status == PaintStatus.repaintAlert) {
+        score -= 12;
+        deductions.add(
+          'Paint alert on ${paint.panelLabel} (${paint.meanUm?.toStringAsFixed(0)} um) -12',
+        );
+      } else if (paint.status == PaintStatus.thickPolish) {
+        score -= 4;
+        deductions.add(
+          'Thick clearcoat on ${paint.panelLabel} (${paint.meanUm?.toStringAsFixed(0)} um) -4',
+        );
+      }
+    }
+
+    for (final tyre in tyreReadings) {
+      if (tyre.hasSidewallIssue) {
+        score -= 14;
+        deductions.add(
+          'Tyre ${tyre.positionCode} sidewall ${tyre.sidewall.label} -14',
+        );
+      }
+      if (tyre.hasLowTread) {
+        score -= 10;
+        deductions.add(
+          'Tyre ${tyre.positionCode} low tread (${tyre.minTreadMm?.toStringAsFixed(1)} mm) -10',
+        );
+      }
+    }
+
+    final restV = double.tryParse(batteryRestingVolts.trim()) ??
+        parsedBaselineVolts;
+    if (restV != null && restV < 12.2) {
+      score -= 8;
+      deductions.add('Low 12V resting voltage (${restV.toStringAsFixed(2)}V) -8');
+    }
+
+    final soh = double.tryParse(batterySohPct.trim());
+    if (soh != null && soh < 80.0) {
+      score -= 8;
+      deductions.add('Battery SOH below 80% (${soh.toStringAsFixed(0)}%) -8');
+    }
+
+    if (!obdZeroDtcs && obdDtcs.isNotEmpty) {
+      final dtcPenalty = obdDtcs.length * 10;
+      score -= dtcPenalty;
+      deductions.add('${obdDtcs.length} OBD fault code(s) found -$dtcPenalty');
+    }
+
+    if (acousticEvents.isNotEmpty) {
+      final audioPenalty = acousticEvents.length * 5;
+      score -= audioPenalty;
+      deductions.add(
+        '${acousticEvents.length} road-trial acoustic anomaly marker(s) -$audioPenalty',
+      );
+    }
+
+    final clamped = score.clamp(0, 100);
+    final verdict = clamped >= 85
+        ? 'Recommended for Delivery'
+        : (clamped >= 65
+            ? 'Minor Rectification Needed'
+            : 'Hold Delivery — Major Issues');
+
+    return PdiVerdictReport(
+      healthScore: clamped,
+      verdictLabel: verdict,
+      deductions: deductions,
+    );
+  }
+
+  String buildWhatsAppSummary(AppBuildMetadata metadata) {
+    final report = evaluateVerdict();
+    final paintAlerts = paintReadings
+        .where((p) => p.status == PaintStatus.repaintAlert)
+        .length;
+    final tyreAlerts = tyreReadings.where((t) => t.isFlagged).length;
+    final buf = StringBuffer()
+      ..writeln('*BayCheck PDI Executive Report*')
+      ..writeln('Session: $sessionId')
+      ..writeln('Verdict: *${report.verdictLabel}* (${report.healthScore}/100)')
+      ..writeln('')
+      ..writeln('*Vehicle & Customer*')
+      ..writeln('Customer: $customerName ($whatsappNumber)')
+      ..writeln('Location: $dealershipLocation')
+      ..writeln('Vehicle: $make $model $variant ($color)')
+      ..writeln('VIN: ${vin.toUpperCase()} | Odo: $odometerKm km | ${powertrain.code}')
+      ..writeln('')
+      ..writeln('*Inspection Highlights*')
+      ..writeln('• Panels Captured: ${panels.where((p) => p.status != PanelStatus.pending).length}/${panels.length}')
+      ..writeln('• Tagged Imperfections: $totalImperfections')
+      ..writeln('• Paint Repaint/Filler Alerts: $paintAlerts')
+      ..writeln('• Flagged Tyres: $tyreAlerts')
+      ..writeln('• 12V Battery Resting: ${batteryRestingVolts.isNotEmpty ? batteryRestingVolts : baselineBatteryVolts} V')
+      ..writeln('• OBD Status: ${obdZeroDtcs ? '0 DTCs Found' : '${obdDtcs.length} DTC(s) logged'}')
+      ..writeln('• Road Trial Audio Markers: ${acousticEvents.length}')
+      ..writeln('');
+
+    if (report.deductions.isNotEmpty) {
+      buf.writeln('*Key Findings*');
+      for (final item in report.deductions.take(8)) {
+        buf.writeln('• $item');
+      }
+      buf.writeln('');
+    }
+
+    buf.writeln('Generated by ${metadata.reportFooterLabel}');
+    return buf.toString();
+  }
+
+  String buildMlJsonExport(AppBuildMetadata metadata) {
+    final report = evaluateVerdict();
+    final payload = <String, dynamic>{
+      'schema_version': '1.0',
+      'session_id': sessionId,
+      'app_build': metadata.toJson(),
+      'vehicle': <String, dynamic>{
+        'make': make,
+        'model': model,
+        'variant': variant,
+        'color': color,
+        'vin': vin.toUpperCase(),
+        'odometer_km': int.tryParse(odometerKm.trim()) ?? 0,
+        'powertrain': powertrain.code,
+      },
+      'verdict': <String, dynamic>{
+        'health_score': report.healthScore,
+        'label': report.verdictLabel,
+      },
+      'panels': panels
+          .map(
+            (p) => <String, dynamic>{
+              'panel_key': p.panelKey,
+              'panel_group': p.panelGroup,
+              'status': p.status.dbValue,
+              'photo_paths': p.photoPaths,
+              'video_path': p.videoPath,
+              'imperfections':
+                  p.imperfections.map((pin) => pin.toMlJson()).toList(),
+            },
+          )
+          .toList(),
+      'instruments': <String, dynamic>{
+        'paint_microns': <String, dynamic>{
+          for (final p in paintReadings) p.panelKey: p.toJson(),
+        },
+        'tyres': <String, dynamic>{
+          for (final t in tyreReadings) t.positionCode: t.toJson(),
+        },
+        'battery_resting_v':
+            double.tryParse(batteryRestingVolts.trim()) ?? parsedBaselineVolts,
+        'battery_soh_pct': double.tryParse(batterySohPct.trim()),
+        'charging_v': double.tryParse(chargingVolts.trim()),
+        'obd_clean': obdZeroDtcs,
+        'obd_dtcs': obdDtcs.map((d) => d.toJson()).toList(),
+      },
+      'road_trial': <String, dynamic>{
+        'audio_path': roadTrialAudioPath,
+        'duration_sec': roadTrialDurationSec,
+        'driving_prompts': drivingPrompts,
+        'acoustic_events': acousticEvents.map((e) => e.toJson()).toList(),
+      },
+    };
+    return const JsonEncoder.withIndent('  ').convert(payload);
+  }
+
+  PdiInspectionSession toSupabaseSession(AppBuildMetadata metadata) {
+    final report = evaluateVerdict();
+    return PdiInspectionSession(
+      sessionId: sessionId,
+      customerName: customerName,
+      customerPhone: whatsappNumber,
+      dealershipOrLocation: dealershipLocation,
+      vehicleMake: make,
+      vehicleModel: model,
+      vehicleVariant: variant,
+      vehicleVin: vin,
+      vehicleColor: color,
+      odometerKm: int.tryParse(odometerKm.trim()) ?? 0,
+      powertrain: powertrain.code,
+      vinOdometerPhotoPath: vinPhotoPath,
+      toolChecks: toolChecks,
+      baselineBatteryVolts: parsedBaselineVolts,
+      healthScore: report.healthScore,
+      verdict: report.verdictLabel,
+      appVersion: metadata.fullVersion,
+      status: 'completed',
+      panelCaptures: panels
+          .map(
+            (p) => PdiPanelCapturePayload(
+              panelKey: p.panelKey,
+              panelGroup: p.panelGroup,
+              status: p.status.dbValue,
+              photoPaths: p.photoPaths,
+              videoPath: p.videoPath,
+              notes: p.notes,
+              imperfections: p.imperfections
+                  .map(
+                    (pin) => PdiImperfectionPayload(
+                      defectType: pin.defectType.dbType,
+                      severity: pin.severity.dbSeverity,
+                      nx: pin.nx,
+                      ny: pin.ny,
+                      pinNumber: pin.pinNumber,
+                      photoPath: pin.photoPath,
+                      note: pin.note,
+                    ),
+                  )
+                  .toList(),
+            ),
+          )
+          .toList(),
+      instrumentReadings: PdiInstrumentReadingsPayload(
+        paintReadings: <String, dynamic>{
+          for (final p in paintReadings) p.panelKey: p.toJson(),
+        },
+        tyreReadings: <String, dynamic>{
+          for (final t in tyreReadings) t.positionCode: t.toJson(),
+        },
+        batteryRestingV:
+            double.tryParse(batteryRestingVolts.trim()) ?? parsedBaselineVolts,
+        batteryHealthPct: double.tryParse(batterySohPct.trim()),
+        chargingV: double.tryParse(chargingVolts.trim()),
+        obdClean: obdZeroDtcs,
+        obdDtcs: obdDtcs.map((d) => d.toJson()).toList(),
+      ),
+      roadTrialAudio: PdiRoadTrialAudioPayload(
+        audioPath: roadTrialAudioPath,
+        durationSec: roadTrialDurationSec,
+        drivingPrompts: drivingPrompts,
+        events: acousticEvents
+            .map(
+              (e) => PdiAudioEventPayload(
+                timestampSec: e.timestampSeconds,
+                eventLabel: e.label,
+                note: e.note,
+              ),
+            )
+            .toList(),
+      ),
+    );
+  }
+
+  PdiInspectionState copyWith({
+    String? customerName,
+    String? whatsappNumber,
+    String? dealershipLocation,
+    String? make,
+    String? model,
+    String? variant,
+    String? color,
+    String? odometerKm,
+    String? vin,
+    PowertrainType? powertrain,
+    String? vinPhotoPath,
+    Map<String, bool>? toolChecks,
+    String? baselineBatteryVolts,
+    List<PanelCaptureRecord>? panels,
+    List<PaintPanelReading>? paintReadings,
+    List<TyreReading>? tyreReadings,
+    String? batteryRestingVolts,
+    String? batterySohPct,
+    String? chargingVolts,
+    bool? obdZeroDtcs,
+    List<ObdDtcEntry>? obdDtcs,
+    Map<String, bool>? drivingPrompts,
+    String? roadTrialAudioPath,
+    int? roadTrialDurationSec,
+    List<AcousticEvent>? acousticEvents,
+  }) {
+    return PdiInspectionState(
+      sessionId: sessionId,
+      customerName: customerName ?? this.customerName,
+      whatsappNumber: whatsappNumber ?? this.whatsappNumber,
+      dealershipLocation: dealershipLocation ?? this.dealershipLocation,
+      make: make ?? this.make,
+      model: model ?? this.model,
+      variant: variant ?? this.variant,
+      color: color ?? this.color,
+      odometerKm: odometerKm ?? this.odometerKm,
+      vin: vin ?? this.vin,
+      powertrain: powertrain ?? this.powertrain,
+      vinPhotoPath: vinPhotoPath ?? this.vinPhotoPath,
+      toolChecks: toolChecks ?? this.toolChecks,
+      baselineBatteryVolts: baselineBatteryVolts ?? this.baselineBatteryVolts,
+      panels: panels ?? this.panels,
+      paintReadings: paintReadings ?? this.paintReadings,
+      tyreReadings: tyreReadings ?? this.tyreReadings,
+      batteryRestingVolts: batteryRestingVolts ?? this.batteryRestingVolts,
+      batterySohPct: batterySohPct ?? this.batterySohPct,
+      chargingVolts: chargingVolts ?? this.chargingVolts,
+      obdZeroDtcs: obdZeroDtcs ?? this.obdZeroDtcs,
+      obdDtcs: obdDtcs ?? this.obdDtcs,
+      drivingPrompts: drivingPrompts ?? this.drivingPrompts,
+      roadTrialAudioPath: roadTrialAudioPath ?? this.roadTrialAudioPath,
+      roadTrialDurationSec: roadTrialDurationSec ?? this.roadTrialDurationSec,
+      acousticEvents: acousticEvents ?? this.acousticEvents,
+    );
+  }
+
+  static PdiInspectionState initial() {
+    final now = DateTime.now();
+    final sessionId =
+        'PDI-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-${now.millisecondsSinceEpoch.toString().substring(7)}';
+    return PdiInspectionState(
+      sessionId: sessionId,
+      customerName: '',
+      whatsappNumber: '',
+      dealershipLocation: '',
+      make: '',
+      model: '',
+      variant: '',
+      color: '',
+      odometerKm: '',
+      vin: '',
+      powertrain: PowertrainType.ev,
+      vinPhotoPath: null,
+      toolChecks: <String, bool>{
+        for (final key in toolLabels.keys) key: false,
+      },
+      baselineBatteryVolts: '',
+      panels: buildDefaultPanels(PowertrainType.ev),
+      paintReadings: buildDefaultPaintReadings(),
+      tyreReadings: buildDefaultTyreReadings(),
+      batteryRestingVolts: '',
+      batterySohPct: '',
+      chargingVolts: '',
+      obdZeroDtcs: true,
+      obdDtcs: const <ObdDtcEntry>[],
+      drivingPrompts: <String, bool>{
+        for (final key in drivingPromptLabels.keys) key: false,
+      },
+      roadTrialAudioPath: null,
+      roadTrialDurationSec: 0,
+      acousticEvents: const <AcousticEvent>[],
+    );
+  }
+
+  static List<PanelCaptureRecord> buildDefaultPanels(PowertrainType powertrain) {
+    final isEv = powertrain == PowertrainType.ev;
+    return <PanelCaptureRecord>[
+      // Front (4)
+      const PanelCaptureRecord(
+        panelKey: 'front_bumper',
+        panelGroup: 'Front',
+        title: 'Front Bumper & Grille',
+        framingTip: 'Capture dead-center and 45-degree corners to inspect lip scrapes and sensor alignment.',
+      ),
+      const PanelCaptureRecord(
+        panelKey: 'bonnet',
+        panelGroup: 'Front',
+        title: 'Bonnet / Hood',
+        framingTip: 'Use a low 45-degree reflection angle to reveal transit dings or clearcoat haze.',
+      ),
+      const PanelCaptureRecord(
+        panelKey: 'front_windshield',
+        panelGroup: 'Front',
+        title: 'Front Windshield & Wipers',
+        framingTip: 'Check edges for stone chips, VIN etching clarity, and wiper cowl fitment.',
+      ),
+      const PanelCaptureRecord(
+        panelKey: 'headlamps_drls',
+        panelGroup: 'Front',
+        title: 'Headlamps & DRL Assembly',
+        framingTip: 'Inspect lenses for condensation, micro-scratches, and bumper-to-lamp gap symmetry.',
+      ),
+      // Left Side (4)
+      const PanelCaptureRecord(
+        panelKey: 'fl_fender',
+        panelGroup: 'Left Side',
+        title: 'Front-Left Fender & Wheel Arch',
+        framingTip: 'Frame fender-to-bonnet and fender-to-door shut lines at 45 degrees.',
+      ),
+      const PanelCaptureRecord(
+        panelKey: 'fl_door',
+        panelGroup: 'Left Side',
+        title: 'Front-Left Door & ORVM',
+        framingTip: 'Stand 2 meters back at waist height to catch vertical reflection ripples.',
+      ),
+      const PanelCaptureRecord(
+        panelKey: 'rl_door',
+        panelGroup: 'Left Side',
+        title: 'Rear-Left Door & Rocker Sill',
+        framingTip: 'Inspect lower rocker cladding and door-handle recess for fingernail or transit marks.',
+      ),
+      const PanelCaptureRecord(
+        panelKey: 'left_quarter',
+        panelGroup: 'Left Side',
+        title: 'Left Rear Quarter Panel',
+        framingTip: 'Capture C-pillar seam, fuel/charge flap flushness, and tail-lamp transition.',
+      ),
+      // Rear (4)
+      const PanelCaptureRecord(
+        panelKey: 'rear_bumper',
+        panelGroup: 'Rear',
+        title: 'Rear Bumper & Diffuser',
+        framingTip: 'Inspect loading lip, parking sensors, reflectors, and diffuser tabs.',
+      ),
+      const PanelCaptureRecord(
+        panelKey: 'tailgate_boot',
+        panelGroup: 'Rear',
+        title: 'Tailgate / Boot Lid',
+        framingTip: 'Check badge alignment, rear camera lens, and left/right shut-line symmetry.',
+      ),
+      const PanelCaptureRecord(
+        panelKey: 'rear_glass',
+        panelGroup: 'Rear',
+        title: 'Rear Windshield & Spoiler',
+        framingTip: 'Verify defogger lines, high-mount stop lamp, and spoiler edge paint.',
+      ),
+      const PanelCaptureRecord(
+        panelKey: 'taillamps',
+        panelGroup: 'Rear',
+        title: 'Tail Lamps & Light Bar',
+        framingTip: 'Check for moisture ingress, lens crazing, and flush body alignment.',
+      ),
+      // Right Side (4)
+      const PanelCaptureRecord(
+        panelKey: 'fr_fender',
+        panelGroup: 'Right Side',
+        title: 'Front-Right Fender & Wheel Arch',
+        framingTip: 'Frame fender-to-bonnet seam and inspect alloy rim lip for curb rash.',
+      ),
+      const PanelCaptureRecord(
+        panelKey: 'fr_door',
+        panelGroup: 'Right Side',
+        title: 'Front-Right Door & ORVM',
+        framingTip: 'Capture 45-degree reflection sweep across the beltline crease.',
+      ),
+      const PanelCaptureRecord(
+        panelKey: 'rr_door',
+        panelGroup: 'Right Side',
+        title: 'Rear-Right Door & Rocker Sill',
+        framingTip: 'Check lower sill edges and B-pillar gloss trim for swirl marks.',
+      ),
+      const PanelCaptureRecord(
+        panelKey: 'right_quarter',
+        panelGroup: 'Right Side',
+        title: 'Right Rear Quarter Panel',
+        framingTip: 'Check quarter-to-bumper corner fit and wheel arch liner fasteners.',
+      ),
+      // Roof & Interior (3)
+      const PanelCaptureRecord(
+        panelKey: 'roof_sunroof',
+        panelGroup: 'Roof & Interior',
+        title: 'Roof Panel & Sunroof Glass',
+        framingTip: 'Capture elevated corner angle to spot hail dimples, rail alignment, and seal sit.',
+      ),
+      const PanelCaptureRecord(
+        panelKey: 'cabin_front',
+        panelGroup: 'Roof & Interior',
+        title: 'Front Cockpit, Dash & Infotainment',
+        framingTip: 'Capture steering trim, cluster screen, and center console for scuffs.',
+      ),
+      const PanelCaptureRecord(
+        panelKey: 'cabin_rear_boot',
+        panelGroup: 'Roof & Interior',
+        title: 'Rear Seats, Headliner & Boot Bay',
+        framingTip: 'Verify upholstery stitching, spare kit/inflator, and parcel tray fitment.',
+      ),
+      // Powertrain / Underbody (3 — adapts to EV vs ICE/AMT)
+      PanelCaptureRecord(
+        panelKey: 'powertrain_bay',
+        panelGroup: 'Powertrain & Underbody',
+        title: isEv ? 'Frunk, Inverter & HV Orange Cabling' : 'Engine Bay, Fluids & Belt Routing',
+        framingTip: isEv
+            ? 'Check orange HV loom clips, coolant reservoir level, and 12V auxiliary terminals.'
+            : 'Verify coolant/brake fluid levels, hose clamps, and dry valve-cover seams.',
+      ),
+      PanelCaptureRecord(
+        panelKey: 'charge_or_drivetrain',
+        panelGroup: 'Powertrain & Underbody',
+        title: isEv
+            ? 'CCS2 Charging Port & Flap Seal'
+            : (powertrain == PowertrainType.amt
+                ? 'AMT Actuator & Transmission Mounts'
+                : 'Clutch, Gearbox & Exhaust Shield'),
+        framingTip: isEv
+            ? 'Inspect AC/DC pins, locking actuator pin, and weather gasket integrity.'
+            : 'Inspect for seepage around gearbox casing, mount bolts, and heat shields.',
+      ),
+      PanelCaptureRecord(
+        panelKey: 'underbody_skid',
+        panelGroup: 'Powertrain & Underbody',
+        title: isEv
+            ? 'Underbody HV Battery Skid Plate'
+            : 'Underbody Floor Pan & Subframe',
+        framingTip: isEv
+            ? 'Sweep low under both sills to verify zero scrapes or dents on the battery enclosure.'
+            : 'Check sump guard, suspension arms, and underbody anti-rust coating.',
+      ),
+    ];
+  }
+
+  static List<PaintPanelReading> buildDefaultPaintReadings() =>
+      const <PaintPanelReading>[
+        PaintPanelReading(panelKey: 'bonnet', panelLabel: 'Bonnet'),
+        PaintPanelReading(panelKey: 'roof', panelLabel: 'Roof'),
+        PaintPanelReading(panelKey: 'fl_fender', panelLabel: 'FL Fender'),
+        PaintPanelReading(panelKey: 'fr_fender', panelLabel: 'FR Fender'),
+        PaintPanelReading(panelKey: 'fl_door', panelLabel: 'FL Door'),
+        PaintPanelReading(panelKey: 'fr_door', panelLabel: 'FR Door'),
+        PaintPanelReading(panelKey: 'rl_door', panelLabel: 'RL Door'),
+        PaintPanelReading(panelKey: 'rr_door', panelLabel: 'RR Door'),
+        PaintPanelReading(panelKey: 'left_quarter', panelLabel: 'L Quarter'),
+        PaintPanelReading(panelKey: 'right_quarter', panelLabel: 'R Quarter'),
+        PaintPanelReading(panelKey: 'boot', panelLabel: 'Boot / Tailgate'),
+      ];
+
+  static List<TyreReading> buildDefaultTyreReadings() => const <TyreReading>[
+        TyreReading(positionCode: 'FL', positionLabel: 'Front Left'),
+        TyreReading(positionCode: 'FR', positionLabel: 'Front Right'),
+        TyreReading(positionCode: 'RL', positionLabel: 'Rear Left'),
+        TyreReading(positionCode: 'RR', positionLabel: 'Rear Right'),
+        TyreReading(positionCode: 'SP', positionLabel: 'Spare / Mobility'),
+      ];
+
+  static List<PanelCaptureRecord> relabelPanelsForPowertrain(
+    List<PanelCaptureRecord> existing,
+    PowertrainType powertrain,
+  ) {
+    final defaults = <String, PanelCaptureRecord>{
+      for (final p in buildDefaultPanels(powertrain)) p.panelKey: p,
+    };
+    return existing.map((panel) {
+      final template = defaults[panel.panelKey];
+      if (template == null) return panel;
+      return panel.copyWith(
+        title: template.title,
+        framingTip: template.framingTip,
+      );
+    }).toList();
+  }
+}

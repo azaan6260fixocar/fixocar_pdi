@@ -19,6 +19,14 @@ on:
         description: "Monotonic Android versionCode override (defaults to run_number if blank)"
         required: false
         default: ""
+      signing_mode:
+        description: "Release signing (requires keystore secrets) or debug-preview (CI test build only)"
+        required: true
+        default: "release"
+        type: choice
+        options:
+          - release
+          - debug-preview
 
 permissions:
   contents: read
@@ -42,26 +50,54 @@ jobs:
           channel: "stable"
           cache: true
 
+      - name: Bootstrap missing Android Gradle wrapper and launcher assets
+        run: |
+          if [ ! -f android/gradlew ] || [ ! -f android/settings.gradle.kts ] || [ ! -d android/app/src/main/res/mipmap-hdpi ]; then
+            rm -rf /tmp/flutter_android_scaffold
+            flutter create /tmp/flutter_android_scaffold --platforms=android --org com.baycheck --project-name pdi
+            (cd /tmp/flutter_android_scaffold/android && find . -type f) | while IFS= read -r rel; do
+              if [ ! -e "android/$rel" ]; then
+                mkdir -p "$(dirname "android/$rel")"
+                cp "/tmp/flutter_android_scaffold/android/$rel" "android/$rel"
+              fi
+            done
+            rm -rf /tmp/flutter_android_scaffold
+          fi
+          chmod +x android/gradlew
+
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Decode Android upload keystore and write android/key.properties
+      - name: Analyze Dart code
+        run: flutter analyze --no-fatal-infos
+
+      - name: Configure Android signing
         env:
+          SIGNING_MODE: ${{ inputs.signing_mode }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          mkdir -p android/keystore
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/keystore/upload-keystore.jks
-          cat <<EOF > android/key.properties
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            mkdir -p android/keystore
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/keystore/upload-keystore.jks
+            cat <<EOF > android/key.properties
           storePassword=${ANDROID_KEYSTORE_PASSWORD}
           keyPassword=${ANDROID_KEY_PASSWORD}
           keyAlias=${ANDROID_KEY_ALIAS}
           storeFile=../keystore/upload-keystore.jks
           EOF
+            echo "Release upload keystore configured."
+          elif [ "$SIGNING_MODE" = "debug-preview" ]; then
+            echo "ALLOW_CI_DEBUG_SIGNING=true" >> "$GITHUB_ENV"
+            echo "::warning::Building debug-signed preview AAB (not for Play Store release)."
+          else
+            echo "::error::Missing Android signing secrets. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD in GitHub Repository Secrets, or re-run with signing_mode=debug-preview for a test build."
+            exit 1
+          fi
 
-      - name: Build signed Android App Bundle (AAB) with --dart-define and version overrides
+      - name: Build Android App Bundle (AAB) with --dart-define and version overrides
         env:
           ENV_NAME: ${{ inputs.env_name }}
           BUILD_NAME: ${{ inputs.build_name }}
@@ -83,9 +119,9 @@ jobs:
         run: |
           rm -f android/key.properties android/keystore/upload-keystore.jks
 
-      - name: Upload signed AAB artifact
+      - name: Upload AAB artifact
         uses: actions/upload-artifact@v4
         with:
-          name: baycheck-pdi-${{ inputs.env_name }}-v${{ inputs.build_name }}
+          name: baycheck-pdi-${{ inputs.env_name }}-${{ inputs.signing_mode }}-v${{ inputs.build_name }}
           path: build/app/outputs/bundle/release/app-release.aab
           retention-days: 14
