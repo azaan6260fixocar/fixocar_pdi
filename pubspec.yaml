@@ -1,0 +1,24 @@
+name: baycheck_pdi
+description: Pre-Delivery Inspection (PDI) field app for automotive technicians.
+publish_to: "none"
+
+# Semantic versionName+versionCode.
+# Override in CI/CD via:
+#   flutter build appbundle --release --build-name=1.2.0 --build-number=42
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  package_info_plus: ^8.1.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true

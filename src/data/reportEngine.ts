@@ -1,0 +1,592 @@
+import {
+  ImperfectionPin,
+  Step1IntakeState,
+  Step2PanelsState,
+  Step3MetersState,
+  Step4RoadTrialState,
+} from '../types/pdi';
+import {
+  getPanelLabel,
+  getPanelStatus,
+  TWENTY_TWO_PANELS,
+} from './panelsConfig';
+import {
+  analyzePaintPanel,
+  analyzeTyreReading,
+  METAL_BODY_PANELS,
+  TYRE_POSITIONS,
+} from './metersConfig';
+import {
+  formatRoadTimestamp,
+  ROAD_TRIAL_PROMPTS,
+} from './roadTrialConfig';
+import { assessBaselineVoltage, TOOL_CHECKLIST_ITEMS } from './pdiConfig';
+import {
+  APP_BUILD_METADATA,
+  TechnicianProfile,
+} from '../config/appConfig';
+
+export type PdiVerdictLabel =
+  | 'Recommended for Delivery'
+  | 'Minor Rectification Needed'
+  | 'Hold Delivery — Major Issues';
+
+export interface ScoreDeduction {
+  id: string;
+  category: 'Panels' | 'Paint' | 'Tyres' | 'Battery & OBD' | 'Road Trial';
+  points: number;
+  isMajorTrigger: boolean;
+  summary: string;
+}
+
+export interface ReportEvaluation {
+  score: number;
+  verdict: PdiVerdictLabel;
+  verdictTone: 'emerald' | 'amber' | 'red';
+  verdictSummary: string;
+  majorTriggerCount: number;
+  deductions: ScoreDeduction[];
+  counts: {
+    panelsClean: number;
+    panelsFlagged: number;
+    panelsPending: number;
+    totalPanelPhotos: number;
+    totalPanelVideos: number;
+    totalDefectPins: number;
+    paintLogged: number;
+    paintAlerts: number;
+    paintThickOrThin: number;
+    tyresLogged: number;
+    tyresFlagged: number;
+    activeDtcs: number;
+    totalDtcs: number;
+    promptsCompleted: number;
+    acousticEvents: number;
+  };
+}
+
+export function evaluateFinalPdiReport(
+  intake: Step1IntakeState,
+  panels: Step2PanelsState,
+  meters: Step3MetersState,
+  roadTrial: Step4RoadTrialState
+): ReportEvaluation {
+  const deductions: ScoreDeduction[] = [];
+
+  // 1. Step 2 Panel Imperfection Pins
+  let panelsClean = 0;
+  let panelsFlagged = 0;
+  let panelsPending = 0;
+  let totalPanelPhotos = 0;
+  let totalPanelVideos = 0;
+  let totalDefectPins = 0;
+
+  for (const panel of TWENTY_TWO_PANELS) {
+    const rec = panels[panel.id];
+    const st = getPanelStatus(rec);
+    if (st === 'Clean') panelsClean += 1;
+    else if (st === 'Flagged') panelsFlagged += 1;
+    else panelsPending += 1;
+
+    totalPanelPhotos += rec?.photos.length ?? 0;
+    totalPanelVideos += rec?.videos.length ?? 0;
+
+    const panelLabel = getPanelLabel(panel, intake.vehicle.powertrain);
+    for (const pin of rec?.imperfections ?? []) {
+      totalDefectPins += 1;
+      const pts =
+        pin.severity === 'Major' ? 14 : pin.severity === 'Moderate' ? 7 : 3;
+      deductions.push({
+        id: `ded-pin-${pin.id}`,
+        category: 'Panels',
+        points: pts,
+        isMajorTrigger: pin.severity === 'Major',
+        summary: `${panelLabel}: ${pin.defectType} (${pin.severity})`,
+      });
+    }
+  }
+
+  // 2. Step 3 Paint Thickness Anomalies
+  let paintLogged = 0;
+  let paintAlerts = 0;
+  let paintThickOrThin = 0;
+
+  for (const metalPanel of METAL_BODY_PANELS) {
+    const analysis = analyzePaintPanel(meters.paint[metalPanel.id]);
+    if (analysis.mean !== null) paintLogged += 1;
+
+    if (analysis.status === 'Repaint / Filler Alert') {
+      paintAlerts += 1;
+      deductions.push({
+        id: `ded-paint-${metalPanel.id}`,
+        category: 'Paint',
+        points: 15,
+        isMajorTrigger: true,
+        summary: `${metalPanel.label}: Repaint / Filler Alert (mean ${analysis.mean} µm)`,
+      });
+    } else if (
+      analysis.status === 'Thick / Polish' ||
+      analysis.status === 'Thin Clearcoat'
+    ) {
+      paintThickOrThin += 1;
+      deductions.push({
+        id: `ded-paint-${metalPanel.id}`,
+        category: 'Paint',
+        points: 4,
+        isMajorTrigger: false,
+        summary: `${metalPanel.label}: ${analysis.status} (mean ${analysis.mean} µm)`,
+      });
+    }
+  }
+
+  // 3. Step 3 Tyre Tread & Sidewall Flags
+  let tyresLogged = 0;
+  let tyresFlagged = 0;
+
+  for (const pos of TYRE_POSITIONS) {
+    const reading = meters.tyres[pos.id];
+    const analysis = analyzeTyreReading(reading);
+    if (analysis.isComplete) tyresLogged += 1;
+    if (analysis.isFlagged) tyresFlagged += 1;
+
+    if (analysis.sidewallFlag && reading) {
+      deductions.push({
+        id: `ded-tyre-sw-${pos.id}`,
+        category: 'Tyres',
+        points: 16,
+        isMajorTrigger: true,
+        summary: `${pos.label}: Sidewall ${reading.sidewall} detected`,
+      });
+    }
+    if (analysis.lowTreadFlag) {
+      deductions.push({
+        id: `ded-tyre-tr-${pos.id}`,
+        category: 'Tyres',
+        points: 12,
+        isMajorTrigger: true,
+        summary: `${pos.label}: Tread depth below 3.0 mm (min ${analysis.minTreadMm?.toFixed(1)} mm)`,
+      });
+    }
+  }
+
+  // 4. Step 3 Battery, Multimeter & OBD2 Anomalies
+  const effectiveRestingV =
+    meters.batteryObd.restingVoltageV.trim() || intake.baselineVoltageV.trim();
+  const restingEval = assessBaselineVoltage(effectiveRestingV);
+  if (restingEval.status === 'critical_low') {
+    deductions.push({
+      id: 'ded-batt-resting',
+      category: 'Battery & OBD',
+      points: 12,
+      isMajorTrigger: true,
+      summary: `12V Battery critically discharged (${effectiveRestingV} V resting)`,
+    });
+  } else if (restingEval.status === 'low') {
+    deductions.push({
+      id: 'ded-batt-resting-low',
+      category: 'Battery & OBD',
+      points: 4,
+      isMajorTrigger: false,
+      summary: `12V Battery below ideal resting range (${effectiveRestingV} V)`,
+    });
+  }
+
+  const sohRaw = meters.batteryObd.loadSohPercent.trim();
+  if (sohRaw !== '' && !Number.isNaN(Number(sohRaw))) {
+    const soh = Number(sohRaw);
+    if (soh < 70) {
+      deductions.push({
+        id: 'ded-batt-soh',
+        category: 'Battery & OBD',
+        points: 12,
+        isMajorTrigger: true,
+        summary: `12V Battery Load/SOH critically low (${soh}%)`,
+      });
+    } else if (soh < 85) {
+      deductions.push({
+        id: 'ded-batt-soh-warn',
+        category: 'Battery & OBD',
+        points: 4,
+        isMajorTrigger: false,
+        summary: `12V Battery Load/SOH marginal (${soh}%)`,
+      });
+    }
+  }
+
+  const chgRaw = meters.batteryObd.chargingVoltageV.trim();
+  if (chgRaw !== '' && !Number.isNaN(Number(chgRaw))) {
+    const chg = Number(chgRaw);
+    if (chg < 13.7 || chg > 14.7) {
+      deductions.push({
+        id: 'ded-batt-chg',
+        category: 'Battery & OBD',
+        points: 10,
+        isMajorTrigger: chg < 13.2 || chg > 15.0,
+        summary: `Charging voltage outside 13.7–14.7V nominal band (${chg.toFixed(2)} V)`,
+      });
+    }
+  }
+
+  let activeDtcs = 0;
+  const totalDtcs = meters.batteryObd.zeroDtcsFound
+    ? 0
+    : meters.batteryObd.dtcs.length;
+
+  if (!meters.batteryObd.zeroDtcsFound) {
+    for (const dtc of meters.batteryObd.dtcs) {
+      if (dtc.status === 'Active') activeDtcs += 1;
+      const pts =
+        dtc.status === 'Active' ? 14 : dtc.status === 'Pending' ? 7 : 2;
+      deductions.push({
+        id: `ded-dtc-${dtc.id}`,
+        category: 'Battery & OBD',
+        points: pts,
+        isMajorTrigger: dtc.status === 'Active',
+        summary: `OBD ${dtc.code} (${dtc.module} · ${dtc.status})`,
+      });
+    }
+  }
+
+  // 5. Step 4 Road Trial Acoustic Markers
+  const promptsCompleted = ROAD_TRIAL_PROMPTS.filter((p) =>
+    Boolean(roadTrial.prompts[p.id])
+  ).length;
+
+  for (const evt of roadTrial.events) {
+    const isMechanicalNoise =
+      evt.label === 'Suspension Clunk / Knock' ||
+      evt.label === 'Steering Creak / Play' ||
+      evt.label === 'Brake Squeal / Grind';
+    deductions.push({
+      id: `ded-audio-${evt.id}`,
+      category: 'Road Trial',
+      points: isMechanicalNoise ? 6 : 3,
+      isMajorTrigger: false,
+      summary: `${evt.label} at ${formatRoadTimestamp(evt.timestampSeconds)}`,
+    });
+  }
+
+  const totalDeductionPoints = deductions.reduce((acc, d) => acc + d.points, 0);
+  const score = Math.max(0, Math.min(100, 100 - totalDeductionPoints));
+  const majorTriggerCount = deductions.filter((d) => d.isMajorTrigger).length;
+
+  let verdict: PdiVerdictLabel;
+  let verdictTone: 'emerald' | 'amber' | 'red';
+  let verdictSummary: string;
+
+  if (score < 70 || majorTriggerCount > 0) {
+    verdict = 'Hold Delivery — Major Issues';
+    verdictTone = 'red';
+    verdictSummary =
+      majorTriggerCount > 0
+        ? `${majorTriggerCount} major inspection ${majorTriggerCount === 1 ? 'finding requires' : 'findings require'} dealer rectification or replacement before signing delivery acceptance.`
+        : 'Cumulative inspection deductions fall below the 70-point delivery threshold; resolve flagged items before handover.';
+  } else if (score < 90 || deductions.length > 0) {
+    verdict = 'Minor Rectification Needed';
+    verdictTone = 'amber';
+    verdictSummary =
+      'No safety-critical or structural defects found, but minor cosmetic, calibration, or acoustic items should be noted on the dealer due-bill.';
+  } else {
+    verdict = 'Recommended for Delivery';
+    verdictTone = 'emerald';
+    verdictSummary =
+      'Vehicle meets pre-delivery factory tolerances across exterior panels, paint readings, tyres, electrical/OBD diagnostics, and road trial.';
+  }
+
+  return {
+    score,
+    verdict,
+    verdictTone,
+    verdictSummary,
+    majorTriggerCount,
+    deductions,
+    counts: {
+      panelsClean,
+      panelsFlagged,
+      panelsPending,
+      totalPanelPhotos,
+      totalPanelVideos,
+      totalDefectPins,
+      paintLogged,
+      paintAlerts,
+      paintThickOrThin,
+      tyresLogged,
+      tyresFlagged,
+      activeDtcs,
+      totalDtcs,
+      promptsCompleted,
+      acousticEvents: roadTrial.events.length,
+    },
+  };
+}
+
+export function buildWhatsAppSummaryText(
+  intake: Step1IntakeState,
+  panels: Step2PanelsState,
+  meters: Step3MetersState,
+  roadTrial: Step4RoadTrialState,
+  evaluation: ReportEvaluation,
+  technician?: TechnicianProfile
+): string {
+  const { vehicle } = intake;
+  const lines: string[] = [
+    `*BAYCHECK PDI — FINAL INSPECTION REPORT*`,
+    `Verdict: *${evaluation.verdict}*`,
+    `PDI Health Score: *${evaluation.score}/100*`,
+    ``,
+    `*1. VEHICLE & CUSTOMER*`,
+    `Vehicle: ${vehicle.make} ${vehicle.model} ${vehicle.variant} (${vehicle.color})`,
+    `Powertrain: ${vehicle.powertrain} | Odometer: ${vehicle.odometerKm} km`,
+    `VIN / Chassis: ${vehicle.vinNumber}`,
+    `Customer: ${vehicle.customerName} (${vehicle.whatsappNumber})`,
+    `Location: ${vehicle.inspectionLocation}`,
+    ``,
+    `*2. EXTERIOR & 22-PANEL CAPTURE*`,
+    `Status: ${evaluation.counts.panelsClean} Clean · ${evaluation.counts.panelsFlagged} Flagged · ${evaluation.counts.panelsPending} Pending`,
+    `Media: ${evaluation.counts.totalPanelPhotos} photos · ${evaluation.counts.totalPanelVideos} clips · ${evaluation.counts.totalDefectPins} tagged defects`,
+  ];
+
+  // Append flagged panel defects
+  for (const panel of TWENTY_TWO_PANELS) {
+    const rec = panels[panel.id];
+    if (!rec || rec.imperfections.length === 0) continue;
+    const label = getPanelLabel(panel, vehicle.powertrain);
+    for (const pin of rec.imperfections) {
+      const notePart = pin.note ? ` — ${pin.note}` : '';
+      lines.push(
+        `• ${label} [Pin #${pin.pinNumber}]: ${pin.defectType} (${pin.severity})${notePart}`
+      );
+    }
+  }
+
+  lines.push(``);
+  lines.push(`*3. PAINT THICKNESS & TYRES*`);
+  lines.push(
+    `Paint Gauge: ${evaluation.counts.paintLogged}/11 panels logged · ${evaluation.counts.paintAlerts} Repaint/Filler Alert(s) · ${evaluation.counts.paintThickOrThin} Thick/Polish`
+  );
+  for (const metal of METAL_BODY_PANELS) {
+    const a = analyzePaintPanel(meters.paint[metal.id]);
+    if (a.status !== 'Pending' && a.status !== 'Factory') {
+      lines.push(`• ${metal.label}: ${a.mean} µm (${a.status})`);
+    }
+  }
+
+  lines.push(
+    `Tyre Matrix: ${evaluation.counts.tyresLogged}/5 logged · ${evaluation.counts.tyresFlagged} Flagged`
+  );
+  for (const pos of TYRE_POSITIONS) {
+    const r = meters.tyres[pos.id];
+    const a = analyzeTyreReading(r);
+    if (a.isFlagged && r) {
+      const reasons: string[] = [];
+      if (a.lowTreadFlag) reasons.push(`Tread ${a.minTreadMm?.toFixed(1)} mm (<3.0 mm)`);
+      if (a.sidewallFlag) reasons.push(`Sidewall ${r.sidewall}`);
+      lines.push(`• ${pos.label}: ${reasons.join(' & ')} (${r.pressurePsi || '—'} PSI)`);
+    }
+  }
+
+  lines.push(``);
+  lines.push(`*4. BATTERY, MULTIMETER & OBD2*`);
+  const restV = meters.batteryObd.restingVoltageV || intake.baselineVoltageV || '—';
+  const soh = meters.batteryObd.loadSohPercent || '—';
+  const chgV = meters.batteryObd.chargingVoltageV || '—';
+  lines.push(`12V Resting: ${restV} V | SOH: ${soh}% | Charging: ${chgV} V`);
+  if (meters.batteryObd.zeroDtcsFound) {
+    lines.push(`OBD2 Scan: 0 DTCs Found (Verified Clean)`);
+  } else if (meters.batteryObd.dtcs.length === 0) {
+    lines.push(`OBD2 Scan: No DTCs entered`);
+  } else {
+    lines.push(`OBD2 DTCs (${meters.batteryObd.dtcs.length}):`);
+    for (const dtc of meters.batteryObd.dtcs) {
+      lines.push(
+        `• ${dtc.code} [${dtc.module} · ${dtc.status}]${dtc.note ? ` — ${dtc.note}` : ''}`
+      );
+    }
+  }
+
+  lines.push(``);
+  lines.push(`*5. ROAD TRIAL ACOUSTIC LOG*`);
+  lines.push(
+    `Maneuvers: ${evaluation.counts.promptsCompleted}/4 completed | Audio: ${
+      roadTrial.durationSeconds > 0
+        ? formatRoadTimestamp(roadTrial.durationSeconds)
+        : 'Not recorded'
+    } | Events: ${roadTrial.events.length}`
+  );
+  const sortedAudio = [...roadTrial.events].sort(
+    (a, b) => a.timestampSeconds - b.timestampSeconds
+  );
+  for (const evt of sortedAudio) {
+    lines.push(
+      `• [${formatRoadTimestamp(evt.timestampSeconds)}] ${evt.label}${evt.note ? ` — ${evt.note}` : ''}`
+    );
+  }
+
+  lines.push(``);
+  lines.push(
+    `— Generated by ${APP_BUILD_METADATA.appName} v${APP_BUILD_METADATA.fullVersion} [${APP_BUILD_METADATA.envBadgeLabel}]${
+      technician?.name
+        ? ` · Inspector: ${technician.name}${technician.inspectorId ? ` (${technician.inspectorId})` : ''}`
+        : ''
+    }`
+  );
+
+  return lines.join('\n');
+}
+
+export function buildUnifiedMlExportPayload(
+  intake: Step1IntakeState,
+  panels: Step2PanelsState,
+  meters: Step3MetersState,
+  roadTrial: Step4RoadTrialState,
+  evaluation: ReportEvaluation,
+  technician?: TechnicianProfile
+) {
+  const defectAnnotations: Array<{
+    panel_id: string;
+    panel_order: number;
+    panel_label: string;
+    photo_local_path: string | null;
+    pin_number: number;
+    nx: number;
+    ny: number;
+    defect_type: ImperfectionPin['defectType'];
+    severity: ImperfectionPin['severity'];
+    note: string;
+    created_at: string;
+  }> = [];
+
+  for (const panel of TWENTY_TWO_PANELS) {
+    const rec = panels[panel.id];
+    if (!rec || rec.imperfections.length === 0) continue;
+    const panelLabel = getPanelLabel(panel, intake.vehicle.powertrain);
+    for (const pin of rec.imperfections) {
+      const photo = rec.photos.find((p) => p.id === pin.photoId);
+      defectAnnotations.push({
+        panel_id: panel.id,
+        panel_order: panel.order,
+        panel_label: panelLabel,
+        photo_local_path: photo?.localPath ?? null,
+        pin_number: pin.pinNumber,
+        nx: pin.nx,
+        ny: pin.ny,
+        defect_type: pin.defectType,
+        severity: pin.severity,
+        note: pin.note,
+        created_at: pin.createdAt,
+      });
+    }
+  }
+
+  const paintReadings = METAL_BODY_PANELS.map((panel) => {
+    const r = meters.paint[panel.id];
+    const analysis = analyzePaintPanel(r);
+    return {
+      panel_id: panel.id,
+      panel_label: panel.label,
+      top_um: r?.top ? Number(r.top) : null,
+      mid_um: r?.mid ? Number(r.mid) : null,
+      low_um: r?.low ? Number(r.low) : null,
+      mean_um: analysis.mean,
+      status: analysis.status,
+    };
+  });
+
+  const tyreReadings = TYRE_POSITIONS.map((pos) => {
+    const r = meters.tyres[pos.id];
+    const analysis = analyzeTyreReading(r);
+    return {
+      position: pos.id,
+      not_equipped: Boolean(r?.notEquipped),
+      inner_mm: r?.innerMm ? Number(r.innerMm) : null,
+      center_mm: r?.centerMm ? Number(r.centerMm) : null,
+      outer_mm: r?.outerMm ? Number(r.outerMm) : null,
+      min_tread_mm: analysis.minTreadMm,
+      dot_code: r?.dotCode || null,
+      pressure_psi: r?.pressurePsi ? Number(r.pressurePsi) : null,
+      sidewall: r?.sidewall ?? 'OK',
+      flagged: analysis.isFlagged,
+    };
+  });
+
+  return {
+    schema_version: 'baycheck_pdi_ml_export_v2',
+    generated_at: new Date().toISOString(),
+    coordinate_space: 'normalized_0_to_1',
+    app_metadata: {
+      app_name: APP_BUILD_METADATA.appName,
+      package_name: APP_BUILD_METADATA.packageName,
+      version_name: APP_BUILD_METADATA.versionName,
+      version_code: APP_BUILD_METADATA.versionCode,
+      full_version: APP_BUILD_METADATA.fullVersion,
+      environment: APP_BUILD_METADATA.envName,
+      technician_name: technician?.name || null,
+      technician_id: technician?.inspectorId || null,
+    },
+    verdict: {
+      health_score: evaluation.score,
+      status: evaluation.verdict,
+      major_triggers: evaluation.majorTriggerCount,
+      deductions: evaluation.deductions.map((d) => ({
+        category: d.category,
+        points: d.points,
+        major: d.isMajorTrigger,
+        summary: d.summary,
+      })),
+    },
+    vehicle: {
+      customer_name: intake.vehicle.customerName,
+      whatsapp_number: intake.vehicle.whatsappNumber,
+      inspection_location: intake.vehicle.inspectionLocation,
+      make: intake.vehicle.make,
+      model: intake.vehicle.model,
+      variant: intake.vehicle.variant,
+      color: intake.vehicle.color,
+      odometer_km: Number(intake.vehicle.odometerKm) || 0,
+      vin_chassis: intake.vehicle.vinNumber,
+      powertrain: intake.vehicle.powertrain,
+      vin_odometer_photo_path: intake.vinPhoto?.localPath ?? null,
+      tools_verified: TOOL_CHECKLIST_ITEMS.map((t) => ({
+        id: t.id,
+        name: t.name,
+        ready: Boolean(intake.tools[t.id]),
+      })),
+    },
+    panel_defects: defectAnnotations,
+    paint_thickness_um: paintReadings,
+    tyre_condition_matrix: tyreReadings,
+    battery_and_obd: {
+      resting_voltage_v: Number(
+        meters.batteryObd.restingVoltageV || intake.baselineVoltageV
+      ) || null,
+      load_soh_percent: meters.batteryObd.loadSohPercent
+        ? Number(meters.batteryObd.loadSohPercent)
+        : null,
+      charging_voltage_v: meters.batteryObd.chargingVoltageV
+        ? Number(meters.batteryObd.chargingVoltageV)
+        : null,
+      zero_dtcs_found: meters.batteryObd.zeroDtcsFound,
+      dtcs: meters.batteryObd.dtcs.map((d) => ({
+        code: d.code,
+        module: d.module,
+        status: d.status,
+        note: d.note,
+      })),
+    },
+    road_trial_audio: {
+      audio_file_path: roadTrial.audioFilePath,
+      duration_seconds: roadTrial.durationSeconds,
+      driving_prompts_completed: ROAD_TRIAL_PROMPTS.filter(
+        (p) => roadTrial.prompts[p.id]
+      ).map((p) => p.title),
+      acoustic_events: [...roadTrial.events]
+        .sort((a, b) => a.timestampSeconds - b.timestampSeconds)
+        .map((evt) => ({
+          id: evt.id,
+          timestamp_seconds: evt.timestampSeconds,
+          label: evt.label,
+          note: evt.note,
+        })),
+    },
+  };
+}

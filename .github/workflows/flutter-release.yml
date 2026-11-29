@@ -1,0 +1,91 @@
+name: Android Release Build (BayCheck PDI)
+
+on:
+  workflow_dispatch:
+    inputs:
+      env_name:
+        description: "Target environment (staging or production)"
+        required: true
+        default: "production"
+        type: choice
+        options:
+          - staging
+          - production
+      build_name:
+        description: "Semantic versionName override (e.g. 1.1.0)"
+        required: true
+        default: "1.0.0"
+      build_number:
+        description: "Monotonic Android versionCode override (defaults to run_number if blank)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build_android_release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Decode Android upload keystore and write android/key.properties
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p android/keystore
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/keystore/upload-keystore.jks
+          cat <<EOF > android/key.properties
+          storePassword=${ANDROID_KEYSTORE_PASSWORD}
+          keyPassword=${ANDROID_KEY_PASSWORD}
+          keyAlias=${ANDROID_KEY_ALIAS}
+          storeFile=../keystore/upload-keystore.jks
+          EOF
+
+      - name: Build signed Android App Bundle (AAB) with --dart-define and version overrides
+        env:
+          ENV_NAME: ${{ inputs.env_name }}
+          BUILD_NAME: ${{ inputs.build_name }}
+          BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+        run: |
+          flutter build appbundle --release \
+            --build-name="$BUILD_NAME" \
+            --build-number="$BUILD_NUMBER" \
+            --dart-define="ENV_NAME=$ENV_NAME" \
+            --dart-define="SUPABASE_URL=$SUPABASE_URL" \
+            --dart-define="SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY" \
+            --dart-define="API_BASE_URL=$API_BASE_URL"
+
+      - name: Clean up transient signing files
+        if: always()
+        run: |
+          rm -f android/key.properties android/keystore/upload-keystore.jks
+
+      - name: Upload signed AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: baycheck-pdi-${{ inputs.env_name }}-v${{ inputs.build_name }}
+          path: build/app/outputs/bundle/release/app-release.aab
+          retention-days: 14

@@ -1,0 +1,6 @@
+{
+  "name": "BayCheck PDI",
+  "description": "Pre-Delivery Inspection Step 1 Intake and Tool Readiness app for vehicle customer intake, VIN/odometer photo capture, diagnostic tool checklists, 12V baseline voltage checks, and EV/ICE/AMT powertrain protocols.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
