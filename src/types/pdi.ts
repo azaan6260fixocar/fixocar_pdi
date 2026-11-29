@@ -217,6 +217,7 @@ export interface PanelDefinition {
   evFramingGuidance?: string;
   amtFramingGuidance?: string;
   sampleImageKey: 'front' | 'side' | 'rear' | 'underbody' | 'cockpit_ice' | 'cockpit_ev';
+  quickTags?: string[];
 }
 
 export interface PanelPhotoCapture {

@@ -348,6 +348,32 @@ export function PanelDetailCapture({
         </div>
       </div>
 
+      {panel.quickTags && panel.quickTags.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+          <span className="text-xs font-semibold text-slate-600 mr-1">
+            Quick Checklist / Condition Tags:
+          </span>
+          {panel.quickTags.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              onClick={() => {
+                if (!activePhoto) {
+                  alert('Please capture or upload a photo first to log a tagged condition pin.');
+                  return;
+                }
+                setEditingPin(null);
+                setPendingCoords({ nx: 0.5, ny: 0.5 });
+                setSheetOpen(true);
+              }}
+              className="min-h-[34px] px-3 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>+ {tag}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Capture Action Slots: Still Photo, 5-10s Video Clip, Mark Panel Clean */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {/* Slot 1: Still Photo Capture */}

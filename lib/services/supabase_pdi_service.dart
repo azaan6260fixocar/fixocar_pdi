@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:image/image.dart' as img;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/app_config.dart';
@@ -676,13 +678,34 @@ class SupabasePdiService {
         : '';
     final objectPath = '$prefix$safeSession/$safeFolder/$safeFileName';
 
-    final bytes = await file.readAsBytes();
+    var bytes = await file.readAsBytes();
+    final mime = _inferMimeType(safeFileName);
+
+    if (mime.startsWith('image/') && !mime.contains('svg')) {
+      try {
+        final decoded = img.decodeImage(bytes);
+        if (decoded != null) {
+          img.Image processed = decoded;
+          if (decoded.width > 1600 || decoded.height > 1600) {
+            processed = img.copyResize(
+              decoded,
+              width: decoded.width >= decoded.height ? 1600 : null,
+              height: decoded.height > decoded.width ? 1600 : null,
+            );
+          }
+          bytes = Uint8List.fromList(img.encodeJpg(processed, quality: 80));
+        }
+      } catch (_) {
+        // Fallback to raw bytes if decoding fails
+      }
+    }
+
     await client.storage.from(bucket).uploadBinary(
           objectPath,
           bytes,
           fileOptions: FileOptions(
             upsert: true,
-            contentType: _inferMimeType(safeFileName),
+            contentType: mime.startsWith('image/') ? 'image/jpeg' : mime,
           ),
         );
 

@@ -77,7 +77,8 @@ export const TWENTY_TWO_PANELS: PanelDefinition[] = [
     group: 'front',
     defaultLabel: 'Front Windshield & A-Pillars',
     framingGuidance:
-      'Frame obliquely against overhead bay lights to expose wiper arc haze, transit stone chips, and A-pillar rubber molding seating.',
+      'Frame obliquely against overhead bay lights to inspect for cracks, scratches, stone chips, wiper arc haze, and A-pillar rubber molding.',
+    quickTags: ['Crack', 'Scratches', 'Stone Chip', 'Wiper Haze'],
     sampleImageKey: 'front',
   },
   {
@@ -86,7 +87,8 @@ export const TWENTY_TWO_PANELS: PanelDefinition[] = [
     group: 'front',
     defaultLabel: 'Headlamps, DRLs & Front Trim',
     framingGuidance:
-      'Close-up 45° frame of both headlamp housings checking lens clarity, condensation, and bumper-to-lamp gap symmetry.',
+      'Close-up 45° frame checking for faded lens, cracks, condensation, scratches, and bumper-to-lamp gap symmetry.',
+    quickTags: ['Faded Lens', 'Cracked', 'Condensation', 'Scratched', 'Alignment Issue'],
     sampleImageKey: 'front',
   },
 
@@ -163,12 +165,13 @@ export const TWENTY_TWO_PANELS: PanelDefinition[] = [
     id: 'boot-subfloor',
     order: 12,
     group: 'rear',
-    defaultLabel: 'Boot Bay, Spare Wheel & Jack Kit',
-    evLabel: 'Boot Bay, Portable EVSE & Repair Kit',
+    defaultLabel: 'Dicky / Boot Bay, Stepney, Tools & Jack',
+    evLabel: 'Dicky / Boot Bay, Portable EVSE & Repair Kit',
     framingGuidance:
-      'Overhead open-boot frame verifying spare tyre pressure/jack/tow-hook kit, cargo trim clips, and tailgate rubber seal.',
+      'Check Dicky / boot floor for stepney / spare tyre (or tyre repair kit if stepney is absent), tool kit, wheel spanner, jack, jack spanner, and towing hook.',
     evFramingGuidance:
-      'Overhead open-boot frame verifying portable EV charging cable, tyre mobility kit, tow eye, and cargo trim finish.',
+      'Check Dicky / boot floor for portable EV charging cable, tyre mobility repair kit, wheel spanner, tow eye, and cargo trim finish.',
+    quickTags: ['Stepney / Spare Tyre', 'Tool Kit', 'Wheel Spanner', 'Jack & Spanner', 'Towing Hook', 'Tyre Repair Kit'],
     sampleImageKey: 'rear',
   },
 
@@ -244,15 +247,14 @@ export const TWENTY_TWO_PANELS: PanelDefinition[] = [
     id: 'powertrain-bay',
     order: 20,
     group: 'powertrain_underbody',
-    defaultLabel: 'Engine Bay Fluids & Belt Routing',
-    evLabel: 'Front Motor Bay, Frunk & HV Cabling',
-    amtLabel: 'Engine Bay Fluids & AMT Actuator Unit',
+    defaultLabel: 'Bonnet / Engine Bay & Accident/Repair Check',
+    evLabel: 'Front Motor Bay, Frunk & Accident/Repair Check',
+    amtLabel: 'Engine Bay, AMT Actuator & Accident Check',
     framingGuidance:
-      'Top-down engine bay frame verifying oil cap, coolant/brake/washer levels, hose clamps, and factory paint witness marks.',
+      'Inspect engine / powertrain compartment for any damage caused due to accident or accidental repair: check chassis apron spot welds, radiator support core member, bolt tool marks, and respray signs.',
     evFramingGuidance:
-      'Top-down bay frame checking orange HV cabling looms, protective conduits, inverter coolant reservoir, and 12V auxiliary terminals.',
-    amtFramingGuidance:
-      'Top-down engine bay frame checking engine fluids, AMT hydraulic reservoir level, electro-hydraulic actuator housing, and harness clips.',
+      'Inspect front motor bay and frunk for any damage caused due to accident or accidental repair: check structural aprons, core support, orange HV looms, and bolt tool marks.',
+    quickTags: ['Chassis Apron Welds', 'Radiator Support', 'Bolt Tool Marks', 'Respray / Impact Damage'],
     sampleImageKey: 'underbody',
   },
   {

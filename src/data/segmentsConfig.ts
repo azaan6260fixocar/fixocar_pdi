@@ -89,16 +89,40 @@ export const ELECTRICAL_CHECK_GROUPS: ElectricalCheckDefinition['group'][] = [
 export const ELECTRICAL_CHECK_ITEMS: ElectricalCheckDefinition[] = [
   // Exterior Lights & Horn
   {
-    id: 'headlamps_drls',
+    id: 'headlamp_left',
     group: 'Exterior Lights & Horn',
-    label: 'Headlamps (Low / High Beam) & DRLs',
-    detail: 'Verify low beam cutoff, high beam flash, DRLs, and leveling motor.',
+    label: 'Left Headlight (Low / High Beam & DRL)',
+    detail: 'Verify left low beam cutoff, high beam flash, DRL illumination, and lens condition.',
   },
   {
-    id: 'fog_lamps',
+    id: 'headlamp_right',
     group: 'Exterior Lights & Horn',
-    label: 'Fog Lamps (Front / Rear)',
-    detail: 'Confirm front/rear fog lamps and cornering lights if equipped.',
+    label: 'Right Headlight (Low / High Beam & DRL)',
+    detail: 'Verify right low beam cutoff, high beam flash, DRL illumination, and lens condition.',
+  },
+  {
+    id: 'fog_lamp_left',
+    group: 'Exterior Lights & Horn',
+    label: 'Left Fog Lamp (Front)',
+    detail: 'Confirm left front fog lamp and cornering light operation if equipped.',
+  },
+  {
+    id: 'fog_lamp_right',
+    group: 'Exterior Lights & Horn',
+    label: 'Right Fog Lamp (Front)',
+    detail: 'Confirm right front fog lamp and cornering light operation if equipped.',
+  },
+  {
+    id: 'tail_lamp_left',
+    group: 'Exterior Lights & Horn',
+    label: 'Left Tail Lamp, Brake & Reverse Lamp',
+    detail: 'Check left tail illumination, high-mount stop lamp sharing, brake light, and reverse lamp.',
+  },
+  {
+    id: 'tail_lamp_right',
+    group: 'Exterior Lights & Horn',
+    label: 'Right Tail Lamp, Brake & Reverse Lamp',
+    detail: 'Check right tail illumination, high-mount stop lamp sharing, brake light, and reverse lamp.',
   },
   {
     id: 'turn_signals_hazards',
@@ -106,13 +130,6 @@ export const ELECTRICAL_CHECK_ITEMS: ElectricalCheckDefinition[] = [
     label: 'Turn Signals / Indicators & Hazard Lights',
     detail:
       'Check front, fender/ORVM repeater, rear indicators, and 4-way hazard flashers.',
-  },
-  {
-    id: 'tail_brake_reverse',
-    group: 'Exterior Lights & Horn',
-    label: 'Tail Lamps, Brake Lights & Reverse Lamp',
-    detail:
-      'Check tail illumination, high-mount stop lamp, brake lights, and reverse light.',
   },
   {
     id: 'horn',
