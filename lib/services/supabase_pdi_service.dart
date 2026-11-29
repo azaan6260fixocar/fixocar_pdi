@@ -279,18 +279,69 @@ class SupabasePdiService {
 
   SupabaseClient get client => _injectedClient ?? Supabase.instance.client;
 
-  /// Signs in a technician via Supabase email/password authentication.
+  /// Signs in any user via Supabase email/password authentication.
   Future<AuthResponse> signInTechnician({
     required String email,
     required String password,
   }) {
     return client.auth.signInWithPassword(
-      email: email.trim(),
+      email: email.trim().toLowerCase(),
       password: password,
     );
   }
 
-  /// Signs out the currently authenticated technician.
+  /// Registers a new Customer account (trigger enforces 'customer' role server-side).
+  Future<AuthResponse> signUpCustomer({
+    required String fullName,
+    required String email,
+    required String phone,
+    required String password,
+  }) {
+    return client.auth.signUp(
+      email: email.trim().toLowerCase(),
+      password: password,
+      data: <String, dynamic>{
+        'full_name': fullName.trim(),
+        'phone': phone.trim(),
+      },
+    );
+  }
+
+  /// Initiates Google OAuth Sign-In / Sign-Up with Android deep-link callback.
+  Future<bool> signInWithGoogle() {
+    return client.auth.signInWithOAuth(
+      OAuthProvider.google,
+      redirectTo: 'com.baycheck.pdi://login-callback',
+      authScreenLaunchMode: LaunchMode.externalApplication,
+    );
+  }
+
+  /// Dispatches a Supabase password reset email (never stores plaintext passwords).
+  Future<void> sendPasswordResetEmail(String email) {
+    return client.auth.resetPasswordForEmail(email.trim().toLowerCase());
+  }
+
+  /// Fetches the authenticated user's profile from `public.user_profiles`.
+  Future<Map<String, dynamic>?> fetchCurrentUserProfileRaw() async {
+    final uid = client.auth.currentUser?.id;
+    if (uid == null) return null;
+    final row = await client
+        .from('user_profiles')
+        .select('*')
+        .eq('id', uid)
+        .maybeSingle();
+    return row;
+  }
+
+  /// Admin helper to update a user profile (role, zone, active status, rotation flag).
+  Future<void> updateUserProfileRaw({
+    required String userId,
+    required Map<String, dynamic> updates,
+  }) async {
+    await client.from('user_profiles').update(updates).eq('id', userId);
+  }
+
+  /// Signs out the currently authenticated user.
   Future<void> signOutTechnician() async {
     await client.auth.signOut();
   }
@@ -302,9 +353,11 @@ class SupabasePdiService {
     final rows = await client
         .from('pdi_requests')
         .select(
-          'id, pdi_code, dealership_or_location, scheduled_at, '
+          'id, pdi_code, customer_user_id, dealership_or_location, scheduled_at, '
           'vehicle_make, vehicle_model, vehicle_variant, vehicle_vin, '
           'vehicle_color, odometer_km, powertrain, status, notes, '
+          'assigned_inspector_id, assigned_inspector_name, technician_email, '
+          'health_score, verdict, '
           'pdi_customers(customer_code, full_name, email, phone)',
         )
         .eq('technician_email', technicianEmail.trim().toLowerCase())

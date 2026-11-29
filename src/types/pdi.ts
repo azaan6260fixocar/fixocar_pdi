@@ -1,5 +1,72 @@
 export type PowertrainType = 'ICE' | 'AMT' | 'EV';
 
+export type UserRole =
+  | 'customer'
+  | 'technician'
+  | 'inspector'
+  | 'manager'
+  | 'admin';
+
+export type AuthProviderType = 'email' | 'google';
+
+export type InviteCredentialStatus =
+  | 'active'
+  | 'invited'
+  | 'reset_pending'
+  | 'suspended';
+
+export interface UserProfileRecord {
+  id: string;
+  role: UserRole;
+  fullName: string;
+  email: string;
+  phone: string;
+  customerCode?: string;
+  employeeCode?: string;
+  bayZone?: string;
+  department?: string;
+  avatarUrl?: string;
+  authProvider: AuthProviderType;
+  isActive: boolean;
+  mustResetPassword: boolean;
+  inviteStatus: InviteCredentialStatus;
+  lastCredentialActionAt?: string;
+  createdAt: string;
+}
+
+export interface CustomerVehicleRecord {
+  id: string;
+  ownerUserId: string;
+  customerCode: string;
+  make: string;
+  model: string;
+  variant: string;
+  color: string;
+  vinNumber: string;
+  registrationNo: string;
+  odometerKm: string;
+  powertrain: PowertrainType;
+  dealershipLocation: string;
+  createdAt: string;
+}
+
+export interface CredentialAuditEvent {
+  id: string;
+  targetUserId: string;
+  targetName: string;
+  performedByName: string;
+  actionType:
+    | 'created_employee'
+    | 'role_changed'
+    | 'password_reset_sent'
+    | 'force_password_rotation'
+    | 'account_suspended'
+    | 'account_reactivated'
+    | 'profile_updated';
+  summary: string;
+  createdAt: string;
+}
+
 export type ToolId =
   | 'paintGauge'
   | 'treadGauge'
@@ -12,20 +79,29 @@ export interface TechnicianSession {
   name: string;
   email: string;
   bayZone: string;
+  role?: UserRole;
 }
 
 export interface CustomerRecord {
   customerId: string;
+  userId?: string;
   name: string;
   email: string;
   phone: string;
 }
 
-export type PdiRequestStatus = 'Assigned' | 'In Progress' | 'Completed';
+export type PdiRequestStatus =
+  | 'Requested'
+  | 'Accepted'
+  | 'Assigned'
+  | 'In Progress'
+  | 'Completed'
+  | 'Rejected';
 
 export interface PdiRequestRecord {
   pdiId: string;
   customer: CustomerRecord;
+  vehicleId?: string;
   dealershipLocation: string;
   make: string;
   model: string;
@@ -37,6 +113,19 @@ export interface PdiRequestRecord {
   scheduledSlot: string;
   status: PdiRequestStatus;
   priorityNote?: string;
+  acceptedByName?: string;
+  acceptedAt?: string;
+  assignedInspectorId?: string;
+  assignedInspectorCode?: string;
+  assignedInspectorName?: string;
+  assignedInspectorEmail?: string;
+  allottedByName?: string;
+  allottedAt?: string;
+  rejectionReason?: string;
+  healthScore?: number;
+  verdictLabel?: string;
+  completedAt?: string;
+  reportHighlights?: string[];
 }
 
 export interface VehicleIntakeData {

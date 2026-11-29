@@ -403,7 +403,11 @@ class _AllottedPdiListScreenState extends State<AllottedPdiListScreen> {
                     onSelected: (_) => setState(() => _statusFilter = null),
                   ),
                 ),
-                ...PdiRequestStatus.values.map((status) {
+                ...const <PdiRequestStatus>[
+                  PdiRequestStatus.assigned,
+                  PdiRequestStatus.inProgress,
+                  PdiRequestStatus.completed,
+                ].map((status) {
                   final count =
                       widget.requests.where((r) => r.status == status).length;
                   return Padding(
@@ -440,14 +444,20 @@ class _AllottedPdiListScreenState extends State<AllottedPdiListScreen> {
             ...filtered.map((req) {
               final isEv = req.powertrain == PowertrainType.ev;
               final statusColor = switch (req.status) {
+                PdiRequestStatus.requested => const Color(0xFF92400E),
+                PdiRequestStatus.accepted => const Color(0xFF1D4ED8),
                 PdiRequestStatus.assigned => const Color(0xFF1D4ED8),
                 PdiRequestStatus.inProgress => const Color(0xFFB45309),
                 PdiRequestStatus.completed => const Color(0xFF15803D),
+                PdiRequestStatus.rejected => const Color(0xFF991B1B),
               };
               final statusBg = switch (req.status) {
+                PdiRequestStatus.requested => const Color(0xFFFEF3C7),
+                PdiRequestStatus.accepted => const Color(0xFFDBEAFE),
                 PdiRequestStatus.assigned => const Color(0xFFDBEAFE),
                 PdiRequestStatus.inProgress => const Color(0xFFFEF3C7),
                 PdiRequestStatus.completed => const Color(0xFFDCFCE7),
+                PdiRequestStatus.rejected => const Color(0xFFFEE2E2),
               };
 
               return Card(

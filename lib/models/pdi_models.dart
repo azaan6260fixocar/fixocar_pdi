@@ -24,6 +24,307 @@ enum PowertrainType {
   }
 }
 
+enum UserRole {
+  customer('customer', 'Customer'),
+  inspector('inspector', 'Inspector'),
+  technician('technician', 'Technician'),
+  manager('manager', 'Dispatch Manager'),
+  admin('admin', 'System Admin');
+
+  const UserRole(this.dbValue, this.label);
+  final String dbValue;
+  final String label;
+
+  static UserRole fromDb(String? raw) {
+    switch (raw?.trim().toLowerCase()) {
+      case 'inspector':
+        return UserRole.inspector;
+      case 'technician':
+        return UserRole.technician;
+      case 'manager':
+        return UserRole.manager;
+      case 'admin':
+        return UserRole.admin;
+      default:
+        return UserRole.customer;
+    }
+  }
+}
+
+class UserProfileRecord {
+  const UserProfileRecord({
+    required this.id,
+    required this.role,
+    required this.fullName,
+    required this.email,
+    this.phone = '',
+    this.customerCode,
+    this.employeeCode,
+    this.bayZone = '',
+    this.department = '',
+    this.authProvider = 'email',
+    this.isActive = true,
+    this.mustResetPassword = false,
+    this.inviteStatus = 'active',
+    this.isCloudAuthenticated = false,
+  });
+
+  final String id;
+  final UserRole role;
+  final String fullName;
+  final String email;
+  final String phone;
+  final String? customerCode;
+  final String? employeeCode;
+  final String bayZone;
+  final String department;
+  final String authProvider; // 'email' | 'google'
+  final bool isActive;
+  final bool mustResetPassword;
+  final String inviteStatus; // 'active' | 'invited' | 'reset_pending' | 'suspended'
+  final bool isCloudAuthenticated;
+
+  String get displayCode => employeeCode ?? customerCode ?? id;
+
+  UserProfileRecord copyWith({
+    UserRole? role,
+    String? fullName,
+    String? phone,
+    String? customerCode,
+    String? employeeCode,
+    String? bayZone,
+    String? department,
+    bool? isActive,
+    bool? mustResetPassword,
+    String? inviteStatus,
+    bool? isCloudAuthenticated,
+  }) {
+    return UserProfileRecord(
+      id: id,
+      role: role ?? this.role,
+      fullName: fullName ?? this.fullName,
+      email: email,
+      phone: phone ?? this.phone,
+      customerCode: customerCode ?? this.customerCode,
+      employeeCode: employeeCode ?? this.employeeCode,
+      bayZone: bayZone ?? this.bayZone,
+      department: department ?? this.department,
+      authProvider: authProvider,
+      isActive: isActive ?? this.isActive,
+      mustResetPassword: mustResetPassword ?? this.mustResetPassword,
+      inviteStatus: inviteStatus ?? this.inviteStatus,
+      isCloudAuthenticated: isCloudAuthenticated ?? this.isCloudAuthenticated,
+    );
+  }
+
+  TechnicianAccount toTechnicianAccount() => TechnicianAccount(
+        technicianId: employeeCode ?? id,
+        name: fullName,
+        email: email,
+        bayZone: bayZone.isNotEmpty ? bayZone : 'Field Operations',
+        isCloudAuthenticated: isCloudAuthenticated,
+      );
+
+  static String generateEmployeeCode(UserRole role) {
+    final prefix = switch (role) {
+      UserRole.admin => 'ADM',
+      UserRole.manager => 'MGR',
+      UserRole.inspector => 'INSP',
+      UserRole.technician => 'TECH',
+      UserRole.customer => 'CUST',
+    };
+    final tail = (DateTime.now().millisecondsSinceEpoch % 900 + 100).toString();
+    return '$prefix-BLR-$tail';
+  }
+
+  static UserProfileRecord fromSupabaseRow(
+    Map<String, dynamic> row, {
+    bool isCloudAuthenticated = true,
+  }) {
+    return UserProfileRecord(
+      id: (row['id'] as String?) ?? '',
+      role: UserRole.fromDb(row['role'] as String?),
+      fullName: (row['full_name'] as String?) ?? 'User',
+      email: (row['email'] as String?) ?? '',
+      phone: (row['phone'] as String?) ?? '',
+      customerCode: row['customer_code'] as String?,
+      employeeCode: row['employee_code'] as String?,
+      bayZone: (row['bay_zone'] as String?) ?? '',
+      department: (row['department'] as String?) ?? '',
+      authProvider: (row['auth_provider'] as String?) ?? 'email',
+      isActive: row['is_active'] != false,
+      mustResetPassword: row['must_reset_password'] == true,
+      inviteStatus: (row['invite_status'] as String?) ?? 'active',
+      isCloudAuthenticated: isCloudAuthenticated,
+    );
+  }
+
+  static List<UserProfileRecord> defaultProfiles() => const <UserProfileRecord>[
+        UserProfileRecord(
+          id: 'usr-cust-10482',
+          role: UserRole.customer,
+          customerCode: 'CUST-10482',
+          fullName: 'Rohan Deshmukh',
+          email: 'rohan.deshmukh@example.com',
+          phone: '+91 98204 51732',
+          authProvider: 'google',
+        ),
+        UserProfileRecord(
+          id: 'usr-cust-10519',
+          role: UserRole.customer,
+          customerCode: 'CUST-10519',
+          fullName: 'Ananya Kulkarni',
+          email: 'ananya.kulkarni@example.com',
+          phone: '+91 98451 62089',
+          authProvider: 'email',
+        ),
+        UserProfileRecord(
+          id: 'usr-insp-018',
+          role: UserRole.inspector,
+          employeeCode: 'INSP-BLR-018',
+          fullName: 'Arjun Menon',
+          email: 'arjun.menon@baycheckpdi.in',
+          phone: '+91 98450 11204',
+          bayZone: 'Bengaluru East · EV & Luxury Yards',
+          department: 'Field Inspections',
+        ),
+        UserProfileRecord(
+          id: 'usr-tech-024',
+          role: UserRole.technician,
+          employeeCode: 'TECH-BLR-024',
+          fullName: 'Karthik Reddy',
+          email: 'karthik.reddy@baycheckpdi.in',
+          phone: '+91 97401 66390',
+          bayZone: 'Hosur Road & Electronic City',
+          department: 'Mechanical & Diagnostics',
+        ),
+        UserProfileRecord(
+          id: 'usr-insp-031',
+          role: UserRole.inspector,
+          employeeCode: 'INSP-BLR-031',
+          fullName: 'Sneha Patil',
+          email: 'sneha.patil@baycheckpdi.in',
+          phone: '+91 99801 44812',
+          bayZone: 'Whitefield EV Hub',
+          department: 'EV HV Certified',
+          authProvider: 'google',
+        ),
+        UserProfileRecord(
+          id: 'usr-mgr-004',
+          role: UserRole.manager,
+          employeeCode: 'MGR-BLR-004',
+          fullName: 'Siddharth Rao',
+          email: 'siddharth.rao@baycheckpdi.in',
+          phone: '+91 98800 50211',
+          bayZone: 'Bengaluru Metro Dispatch',
+          department: 'Operations & Allotment',
+        ),
+        UserProfileRecord(
+          id: 'usr-adm-001',
+          role: UserRole.admin,
+          employeeCode: 'ADM-HQ-001',
+          fullName: 'Priya Nair',
+          email: 'admin@baycheckpdi.in',
+          phone: '+91 98450 00101',
+          bayZone: 'Headquarters · All Regions',
+          department: 'Platform Administration',
+          authProvider: 'google',
+        ),
+      ];
+}
+
+class CustomerVehicleRecord {
+  const CustomerVehicleRecord({
+    required this.id,
+    required this.ownerUserId,
+    required this.customerCode,
+    required this.make,
+    required this.model,
+    required this.variant,
+    required this.color,
+    required this.vin,
+    required this.registrationNo,
+    required this.odometerKm,
+    required this.powertrain,
+    required this.dealershipLocation,
+  });
+
+  final String id;
+  final String ownerUserId;
+  final String customerCode;
+  final String make;
+  final String model;
+  final String variant;
+  final String color;
+  final String vin;
+  final String registrationNo;
+  final String odometerKm;
+  final PowertrainType powertrain;
+  final String dealershipLocation;
+
+  static List<CustomerVehicleRecord> defaultVehicles() =>
+      const <CustomerVehicleRecord>[
+        CustomerVehicleRecord(
+          id: 'veh-001',
+          ownerUserId: 'usr-cust-10482',
+          customerCode: 'CUST-10482',
+          make: 'Tata',
+          model: 'Nexon.ev',
+          variant: 'Empowered+ LR',
+          color: 'Pristine White Dual-Tone',
+          vin: 'MAT627814PLB90214',
+          registrationNo: 'New Delivery (Unregistered)',
+          odometerKm: '19',
+          powertrain: PowertrainType.ev,
+          dealershipLocation: 'Tata EV Hub · Whitefield Stockyard Bay 3',
+        ),
+        CustomerVehicleRecord(
+          id: 'veh-002',
+          ownerUserId: 'usr-cust-10482',
+          customerCode: 'CUST-10482',
+          make: 'Honda',
+          model: 'Elevate',
+          variant: 'ZX CVT',
+          color: 'Obsidian Blue Pearl',
+          vin: 'MAKDG1850PN118402',
+          registrationNo: 'KA-03-MX-8821',
+          odometerKm: '22',
+          powertrain: PowertrainType.amt,
+          dealershipLocation: 'Dakshin Honda Stockyard · Lavelle Road',
+        ),
+        CustomerVehicleRecord(
+          id: 'veh-003',
+          ownerUserId: 'usr-cust-10519',
+          customerCode: 'CUST-10519',
+          make: 'Hyundai',
+          model: 'Creta',
+          variant: 'SX(O) 1.5 Petrol MT',
+          color: 'Abyss Black Pearl',
+          vin: 'MALC381CLRM441209',
+          registrationNo: 'New Delivery (Unregistered)',
+          odometerKm: '26',
+          powertrain: PowertrainType.ice,
+          dealershipLocation: 'Advaith Hyundai · Outer Ring Road Yard',
+        ),
+      ];
+}
+
+class CredentialAuditEvent {
+  const CredentialAuditEvent({
+    required this.id,
+    required this.targetName,
+    required this.performedByName,
+    required this.summary,
+    required this.timestampLabel,
+  });
+
+  final String id;
+  final String targetName;
+  final String performedByName;
+  final String summary;
+  final String timestampLabel;
+}
+
 class TechnicianAccount {
   const TechnicianAccount({
     required this.technicianId,
@@ -46,29 +347,40 @@ class CustomerRecord {
     required this.name,
     required this.email,
     required this.phone,
+    this.userId,
   });
 
   final String customerId;
+  final String? userId;
   final String name;
   final String email;
   final String phone;
 }
 
 enum PdiRequestStatus {
+  requested('Requested'),
+  accepted('Accepted'),
   assigned('Assigned'),
   inProgress('In Progress'),
-  completed('Completed');
+  completed('Completed'),
+  rejected('Rejected');
 
   const PdiRequestStatus(this.label);
   final String label;
 
   static PdiRequestStatus fromDb(String? raw) {
     switch (raw?.trim().toLowerCase()) {
+      case 'requested':
+        return PdiRequestStatus.requested;
+      case 'accepted':
+        return PdiRequestStatus.accepted;
       case 'in_progress':
       case 'in progress':
         return PdiRequestStatus.inProgress;
       case 'completed':
         return PdiRequestStatus.completed;
+      case 'rejected':
+        return PdiRequestStatus.rejected;
       default:
         return PdiRequestStatus.assigned;
     }
@@ -90,6 +402,15 @@ class PdiRequestRecord {
     required this.scheduledSlot,
     this.status = PdiRequestStatus.assigned,
     this.priorityNote = '',
+    this.assignedInspectorId,
+    this.assignedInspectorName,
+    this.assignedInspectorEmail,
+    this.acceptedByName,
+    this.rejectionReason,
+    this.healthScore,
+    this.verdictLabel,
+    this.completedAt,
+    this.reportHighlights = const <String>[],
   });
 
   final String pdiId;
@@ -105,11 +426,29 @@ class PdiRequestRecord {
   final String scheduledSlot;
   final PdiRequestStatus status;
   final String priorityNote;
+  final String? assignedInspectorId;
+  final String? assignedInspectorName;
+  final String? assignedInspectorEmail;
+  final String? acceptedByName;
+  final String? rejectionReason;
+  final int? healthScore;
+  final String? verdictLabel;
+  final String? completedAt;
+  final List<String> reportHighlights;
 
   PdiRequestRecord copyWith({
     CustomerRecord? customer,
     PdiRequestStatus? status,
     PowertrainType? powertrain,
+    String? assignedInspectorId,
+    String? assignedInspectorName,
+    String? assignedInspectorEmail,
+    String? acceptedByName,
+    String? rejectionReason,
+    int? healthScore,
+    String? verdictLabel,
+    String? completedAt,
+    List<String>? reportHighlights,
   }) {
     return PdiRequestRecord(
       pdiId: pdiId,
@@ -125,6 +464,17 @@ class PdiRequestRecord {
       scheduledSlot: scheduledSlot,
       status: status ?? this.status,
       priorityNote: priorityNote,
+      assignedInspectorId: assignedInspectorId ?? this.assignedInspectorId,
+      assignedInspectorName:
+          assignedInspectorName ?? this.assignedInspectorName,
+      assignedInspectorEmail:
+          assignedInspectorEmail ?? this.assignedInspectorEmail,
+      acceptedByName: acceptedByName ?? this.acceptedByName,
+      rejectionReason: rejectionReason ?? this.rejectionReason,
+      healthScore: healthScore ?? this.healthScore,
+      verdictLabel: verdictLabel ?? this.verdictLabel,
+      completedAt: completedAt ?? this.completedAt,
+      reportHighlights: reportHighlights ?? this.reportHighlights,
     );
   }
 
@@ -150,6 +500,7 @@ class PdiRequestRecord {
       customer: CustomerRecord(
         customerId:
             (custMap['customer_code'] as String?) ?? generateUniqueCustomerId(),
+        userId: row['customer_user_id'] as String?,
         name: (custMap['full_name'] as String?) ?? 'Customer',
         email: (custMap['email'] as String?) ?? '',
         phone: (custMap['phone'] as String?) ?? '',
@@ -165,39 +516,24 @@ class PdiRequestRecord {
       scheduledSlot: (row['scheduled_at'] as String?) ?? 'Today',
       status: PdiRequestStatus.fromDb(row['status'] as String?),
       priorityNote: (row['notes'] as String?) ?? '',
+      assignedInspectorId: row['assigned_inspector_id'] as String?,
+      assignedInspectorName: row['assigned_inspector_name'] as String?,
+      assignedInspectorEmail: row['technician_email'] as String?,
+      healthScore: row['health_score'] is int ? row['health_score'] as int : null,
+      verdictLabel: row['verdict'] as String?,
     );
   }
 
   static List<PdiRequestRecord> defaultAllottedRequests() =>
       const <PdiRequestRecord>[
         PdiRequestRecord(
-          pdiId: 'PDI-2026-4801',
+          pdiId: 'PDI-2026-4810',
           customer: CustomerRecord(
-            customerId: 'CUST-10482',
-            name: 'Rohan Deshmukh',
-            email: 'rohan.deshmukh@example.com',
-            phone: '+91 98201 44519',
-          ),
-          dealershipLocation: 'Tata EV Hub · Whitefield Stockyard Bay 3',
-          make: 'Tata',
-          model: 'Nexon.ev',
-          variant: 'Empowered+ LR',
-          color: 'Pristine White Dual-Tone',
-          odometerKm: '19',
-          vin: 'MAT627814PLB90214',
-          powertrain: PowertrainType.ev,
-          scheduledSlot: 'Today · 10:30 AM',
-          status: PdiRequestStatus.assigned,
-          priorityNote:
-              'EV High-Voltage protocol: verify HV skid plate, CCS2 port & inverter coolant.',
-        ),
-        PdiRequestRecord(
-          pdiId: 'PDI-2026-4802',
-          customer: CustomerRecord(
-            customerId: 'CUST-10489',
-            name: 'Ananya Krishnan',
-            email: 'ananya.k@example.com',
-            phone: '+91 98450 77231',
+            customerId: 'CUST-10519',
+            userId: 'usr-cust-10519',
+            name: 'Ananya Kulkarni',
+            email: 'ananya.kulkarni@example.com',
+            phone: '+91 98451 62089',
           ),
           dealershipLocation: 'Advaith Hyundai · Outer Ring Road Yard',
           make: 'Hyundai',
@@ -207,13 +543,13 @@ class PdiRequestRecord {
           odometerKm: '26',
           vin: 'MALC381CLRM441209',
           powertrain: PowertrainType.ice,
-          scheduledSlot: 'Today · 12:15 PM',
-          status: PdiRequestStatus.assigned,
+          scheduledSlot: 'Tomorrow · 11:00 AM',
+          status: PdiRequestStatus.requested,
           priorityNote:
               'Customer requested extra check on dark pearl paint shade and clutch bite.',
         ),
         PdiRequestRecord(
-          pdiId: 'PDI-2026-4803',
+          pdiId: 'PDI-2026-4809',
           customer: CustomerRecord(
             customerId: 'CUST-10495',
             name: 'Vikramaditya Nair',
@@ -229,30 +565,68 @@ class PdiRequestRecord {
           vin: 'MA3EJKD1S00812457',
           powertrain: PowertrainType.amt,
           scheduledSlot: 'Today · 02:30 PM',
-          status: PdiRequestStatus.assigned,
+          status: PdiRequestStatus.accepted,
+          acceptedByName: 'Siddharth Rao',
           priorityNote:
-              'Verify AMT shift creep smoothness and zero actuator seepage.',
+              'Accepted by Dispatch Manager — ready to allot to an available inspector.',
         ),
         PdiRequestRecord(
-          pdiId: 'PDI-2026-4804',
+          pdiId: 'PDI-2026-4801',
           customer: CustomerRecord(
-            customerId: 'CUST-10504',
-            name: 'Meera Subramanian',
-            email: 'meera.subramanian@example.com',
-            phone: '+91 97412 33908',
+            customerId: 'CUST-10482',
+            userId: 'usr-cust-10482',
+            name: 'Rohan Deshmukh',
+            email: 'rohan.deshmukh@example.com',
+            phone: '+91 98204 51732',
           ),
-          dealershipLocation: 'MG EV Experience Yard · Hosur Road',
-          make: 'MG',
-          model: 'Windsor EV',
-          variant: 'Essence Pro',
-          color: 'Turquoise Green',
-          odometerKm: '14',
-          vin: 'MZ7EV412XSM019843',
+          dealershipLocation: 'Tata EV Hub · Whitefield Stockyard Bay 3',
+          make: 'Tata',
+          model: 'Nexon.ev',
+          variant: 'Empowered+ LR',
+          color: 'Pristine White Dual-Tone',
+          odometerKm: '19',
+          vin: 'MAT627814PLB90214',
           powertrain: PowertrainType.ev,
-          scheduledSlot: 'Today · 04:45 PM',
+          scheduledSlot: 'Today · 10:30 AM',
           status: PdiRequestStatus.assigned,
+          acceptedByName: 'Siddharth Rao',
+          assignedInspectorId: 'usr-insp-018',
+          assignedInspectorName: 'Arjun Menon',
+          assignedInspectorEmail: 'arjun.menon@baycheckpdi.in',
           priorityNote:
-              'Full EV checklist: common brakes/suspension + HV pack & AC/DC lock test.',
+              'EV High-Voltage protocol: verify HV skid plate, CCS2 port & inverter coolant.',
+        ),
+        PdiRequestRecord(
+          pdiId: 'PDI-2026-4725',
+          customer: CustomerRecord(
+            customerId: 'CUST-10482',
+            userId: 'usr-cust-10482',
+            name: 'Rohan Deshmukh',
+            email: 'rohan.deshmukh@example.com',
+            phone: '+91 98204 51732',
+          ),
+          dealershipLocation: 'Dakshin Honda Stockyard · Lavelle Road',
+          make: 'Honda',
+          model: 'Elevate',
+          variant: 'ZX CVT',
+          color: 'Obsidian Blue Pearl',
+          odometerKm: '22',
+          vin: 'MAKDG1850PN118402',
+          powertrain: PowertrainType.amt,
+          scheduledSlot: '14 Sep 2026',
+          status: PdiRequestStatus.completed,
+          acceptedByName: 'Siddharth Rao',
+          assignedInspectorId: 'usr-insp-018',
+          assignedInspectorName: 'Arjun Menon',
+          assignedInspectorEmail: 'arjun.menon@baycheckpdi.in',
+          healthScore: 94,
+          verdictLabel: 'Recommended for Delivery',
+          completedAt: '14 Sep 2026 · 01:45 PM',
+          reportHighlights: <String>[
+            'All 22 panels factory paint (108–124 um), zero colour mismatch.',
+            'Outer electricals, ORVMs, power windows & central locks verified OK.',
+            '12V resting voltage 12.64V · 0 OBD2 DTCs · Clean road trial audio.',
+          ],
         ),
       ];
 }

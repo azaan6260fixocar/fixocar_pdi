@@ -1,8 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'config/app_config.dart';
 import 'models/pdi_models.dart';
+import 'screens/admin_console_screen.dart';
 import 'screens/allotted_pdi_list_screen.dart';
+import 'screens/customer_dashboard_screen.dart';
+import 'screens/manager_dispatch_screen.dart';
 import 'screens/step1_intake_screen.dart';
 import 'screens/step2_panel_capture_screen.dart';
 import 'screens/step3_meters_obd_screen.dart';
@@ -55,12 +61,18 @@ class PdiWorkflowShell extends StatefulWidget {
 }
 
 class _PdiWorkflowShellState extends State<PdiWorkflowShell> {
-  TechnicianAccount? _technician;
+  UserProfileRecord? _currentUser;
   String? _activePdiId;
   int _currentStep = 0;
 
+  List<UserProfileRecord> _profiles = UserProfileRecord.defaultProfiles();
+  List<CustomerVehicleRecord> _vehicles =
+      CustomerVehicleRecord.defaultVehicles();
   List<PdiRequestRecord> _requests = PdiRequestRecord.defaultAllottedRequests();
-  final Map<String, PdiInspectionState> _drafts = <String, PdiInspectionState>{};
+  final List<CredentialAuditEvent> _audits = <CredentialAuditEvent>[];
+  final Map<String, PdiInspectionState> _drafts =
+      <String, PdiInspectionState>{};
+  StreamSubscription<AuthState>? _authSub;
 
   AppBuildMetadata _metadata = AppBuildMetadata(
     appName: 'BayCheck PDI',
@@ -74,6 +86,34 @@ class _PdiWorkflowShellState extends State<PdiWorkflowShell> {
   void initState() {
     super.initState();
     _loadMetadata();
+    _listenToSupabaseAuth();
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    super.dispose();
+  }
+
+  void _listenToSupabaseAuth() {
+    if (!AppConfig.hasSupabaseConfig) return;
+    try {
+      _authSub = Supabase.instance.client.auth.onAuthStateChange.listen(
+        (authState) async {
+          if (authState.session == null) return;
+          final row = await SupabasePdiService().fetchCurrentUserProfileRaw();
+          if (!mounted) return;
+          if (row != null) {
+            final profile = UserProfileRecord.fromSupabaseRow(row);
+            if (profile.isActive) {
+              _handleAuthenticated(profile);
+            }
+          }
+        },
+      );
+    } catch (_) {
+      // Ignore when offline or Supabase not initialized.
+    }
   }
 
   Future<void> _loadMetadata() async {
@@ -87,17 +127,23 @@ class _PdiWorkflowShellState extends State<PdiWorkflowShell> {
     }
   }
 
-  Future<void> _handleLoginSuccess(TechnicianAccount account) async {
+  Future<void> _handleAuthenticated(UserProfileRecord profile) async {
     setState(() {
-      _technician = account;
+      _currentUser = profile;
       _activePdiId = null;
       _currentStep = 0;
+      if (!_profiles.any((p) => p.id == profile.id)) {
+        _profiles = <UserProfileRecord>[profile, ..._profiles];
+      }
     });
 
-    if (account.isCloudAuthenticated && AppConfig.hasSupabaseConfig) {
+    if (profile.isCloudAuthenticated &&
+        AppConfig.hasSupabaseConfig &&
+        (profile.role == UserRole.inspector ||
+            profile.role == UserRole.technician)) {
       try {
         final rows = await SupabasePdiService().fetchAllottedRequestsRaw(
-          technicianEmail: account.email,
+          technicianEmail: profile.email,
         );
         if (mounted && rows.isNotEmpty) {
           setState(() {
@@ -105,13 +151,23 @@ class _PdiWorkflowShellState extends State<PdiWorkflowShell> {
           });
         }
       } catch (_) {
-        // Retain default allotted dispatch list when offline or table not yet seeded.
+        // Keep seeded list when offline.
       }
     }
   }
 
+  void _handleRegisterCustomer(UserProfileRecord profile) {
+    setState(() {
+      if (!_profiles.any(
+        (p) => p.email.toLowerCase() == profile.email.toLowerCase(),
+      )) {
+        _profiles = <UserProfileRecord>[profile, ..._profiles];
+      }
+    });
+  }
+
   Future<void> _handleSignOut() async {
-    if (_technician?.isCloudAuthenticated == true &&
+    if (_currentUser?.isCloudAuthenticated == true &&
         AppConfig.hasSupabaseConfig) {
       try {
         await SupabasePdiService().signOutTechnician();
@@ -121,9 +177,107 @@ class _PdiWorkflowShellState extends State<PdiWorkflowShell> {
     }
     if (!mounted) return;
     setState(() {
-      _technician = null;
+      _currentUser = null;
       _activePdiId = null;
       _currentStep = 0;
+    });
+  }
+
+  void _handleAddVehicle(CustomerVehicleRecord vehicle) {
+    setState(() {
+      _vehicles = <CustomerVehicleRecord>[vehicle, ..._vehicles];
+    });
+  }
+
+  void _handleCustomerSubmitPdi(PdiRequestRecord request) {
+    setState(() {
+      _requests = <PdiRequestRecord>[request, ..._requests];
+    });
+  }
+
+  void _handleAcceptRequest(String pdiId) {
+    setState(() {
+      _requests = _requests
+          .map(
+            (r) => r.pdiId == pdiId
+                ? r.copyWith(
+                    status: PdiRequestStatus.accepted,
+                    acceptedByName: _currentUser?.fullName ?? 'Manager',
+                  )
+                : r,
+          )
+          .toList();
+    });
+  }
+
+  void _handleRejectRequest(String pdiId, String reason) {
+    setState(() {
+      _requests = _requests
+          .map(
+            (r) => r.pdiId == pdiId
+                ? r.copyWith(
+                    status: PdiRequestStatus.rejected,
+                    rejectionReason: reason,
+                  )
+                : r,
+          )
+          .toList();
+    });
+  }
+
+  void _handleAllotInspector(String pdiId, UserProfileRecord inspector) {
+    setState(() {
+      _requests = _requests
+          .map(
+            (r) => r.pdiId == pdiId
+                ? r.copyWith(
+                    status: PdiRequestStatus.assigned,
+                    assignedInspectorId: inspector.id,
+                    assignedInspectorName: inspector.fullName,
+                    assignedInspectorEmail: inspector.email,
+                  )
+                : r,
+          )
+          .toList();
+    });
+  }
+
+  void _handleAdminCreateProfile(
+    UserProfileRecord profile,
+    String auditSummary,
+  ) {
+    setState(() {
+      _profiles = <UserProfileRecord>[profile, ..._profiles];
+      _audits.insert(
+        0,
+        CredentialAuditEvent(
+          id: 'aud-${DateTime.now().millisecondsSinceEpoch}',
+          targetName: profile.fullName,
+          performedByName: _currentUser?.fullName ?? 'System Admin',
+          summary: auditSummary,
+          timestampLabel: 'Just now',
+        ),
+      );
+    });
+  }
+
+  void _handleAdminUpdateProfile(
+    UserProfileRecord updated,
+    String auditSummary,
+  ) {
+    setState(() {
+      _profiles =
+          _profiles.map((p) => p.id == updated.id ? updated : p).toList();
+      _audits.insert(
+        0,
+        CredentialAuditEvent(
+          id: 'aud-${DateTime.now().millisecondsSinceEpoch}',
+          targetName: updated.fullName,
+          performedByName: _currentUser?.fullName ?? 'System Admin',
+          summary: auditSummary,
+          timestampLabel: 'Just now',
+        ),
+      );
     });
   }
 
@@ -135,7 +289,8 @@ class _PdiWorkflowShellState extends State<PdiWorkflowShell> {
     setState(() {
       _activePdiId = request.pdiId;
       _currentStep = request.status == PdiRequestStatus.completed ? 4 : 0;
-      if (request.status == PdiRequestStatus.assigned) {
+      if (request.status == PdiRequestStatus.assigned &&
+          _currentUser?.role != UserRole.customer) {
         _requests = _requests
             .map(
               (r) => r.pdiId == request.pdiId
@@ -148,10 +303,17 @@ class _PdiWorkflowShellState extends State<PdiWorkflowShell> {
   }
 
   void _createAndOpenRequest(PdiRequestRecord created) {
+    final assigned = _currentUser != null
+        ? created.copyWith(
+            assignedInspectorId: _currentUser!.id,
+            assignedInspectorName: _currentUser!.fullName,
+            assignedInspectorEmail: _currentUser!.email,
+          )
+        : created;
     setState(() {
-      _requests = <PdiRequestRecord>[created, ..._requests];
+      _requests = <PdiRequestRecord>[assigned, ..._requests];
     });
-    _openPdiRequest(created);
+    _openPdiRequest(assigned);
   }
 
   void _updateActiveState(PdiInspectionState next) {
@@ -165,6 +327,7 @@ class _PdiWorkflowShellState extends State<PdiWorkflowShell> {
           powertrain: next.powertrain,
           customer: CustomerRecord(
             customerId: next.customerId,
+            userId: r.customer.userId,
             name: next.customerName,
             email: next.customerEmail,
             phone: next.whatsappNumber,
@@ -178,11 +341,20 @@ class _PdiWorkflowShellState extends State<PdiWorkflowShell> {
     final pdiId = _activePdiId;
     setState(() {
       _currentStep = stepIdx;
-      if (stepIdx == 4 && pdiId != null) {
+      if (stepIdx == 4 &&
+          pdiId != null &&
+          _currentUser?.role != UserRole.customer) {
+        final draft = _drafts[pdiId];
+        final verdict = draft?.evaluateVerdict();
         _requests = _requests
             .map(
               (r) => r.pdiId == pdiId
-                  ? r.copyWith(status: PdiRequestStatus.completed)
+                  ? r.copyWith(
+                      status: PdiRequestStatus.completed,
+                      healthScore: verdict?.healthScore,
+                      verdictLabel: verdict?.verdictLabel,
+                      completedAt: 'Completed just now',
+                    )
                   : r,
             )
             .toList();
@@ -231,8 +403,8 @@ class _PdiWorkflowShellState extends State<PdiWorkflowShell> {
     );
   }
 
-  void _openTechnicianProfileSheet() {
-    final tech = _technician;
+  void _openProfileSheet() {
+    final user = _currentUser;
     showModalBottomSheet<void>(
       context: context,
       builder: (ctx) {
@@ -243,45 +415,26 @@ class _PdiWorkflowShellState extends State<PdiWorkflowShell> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Row(
-                children: <Widget>[
-                  const CircleAvatar(child: Icon(Icons.engineering)),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          tech?.name ?? 'Technician Profile & Build Info',
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Text(
-                          tech != null
-                              ? '${tech.technicianId} · ${tech.email}'
-                              : _metadata.packageName,
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                  Chip(label: Text(_metadata.environment.badgeLabel)),
-                ],
+              Text(
+                user?.fullName ?? 'BayCheck Profile',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
               ),
+              if (user != null)
+                Text(
+                  '${user.role.label} · ${user.displayCode} · ${user.email}',
+                  style: theme.textTheme.bodySmall,
+                ),
               const Divider(height: 24),
-              if (tech != null)
-                _MetaRow(label: 'Assigned Zone', value: tech.bayZone),
               _MetaRow(label: 'App Build', value: 'v${_metadata.fullVersion}'),
               _MetaRow(label: 'Environment', value: _metadata.environment.name),
               _MetaRow(
                 label: 'Supabase Sync',
                 value: AppConfig.hasSupabaseConfig
                     ? 'Configured (--dart-define)'
-                    : 'Offline / Not Configured',
+                    : 'Offline / Preview',
               ),
-              if (_activePdiId != null)
-                _MetaRow(label: 'Active PDI ID', value: _activePdiId!),
             ],
           ),
         );
@@ -291,26 +444,86 @@ class _PdiWorkflowShellState extends State<PdiWorkflowShell> {
 
   @override
   Widget build(BuildContext context) {
-    // Stage 1: Home Page -> Technician Login
-    if (_technician == null) {
+    final user = _currentUser;
+
+    // Stage 1: Multi-Role Login / Customer Sign Up / Google Auth
+    if (user == null) {
       return TechnicianLoginScreen(
         metadata: _metadata,
-        onLoginSuccess: _handleLoginSuccess,
+        profiles: _profiles,
+        onAuthenticated: _handleAuthenticated,
+        onRegisterCustomer: _handleRegisterCustomer,
       );
     }
 
-    // Stage 2: Signed-in Technician -> Allotted PDI Request Queue
+    // Stage 2: Role-Specific Dashboards when no active inspection is open
     final activePdiId = _activePdiId;
     if (activePdiId == null || !_drafts.containsKey(activePdiId)) {
-      return AllottedPdiListScreen(
-        technician: _technician!,
-        metadata: _metadata,
-        requests: _requests,
-        onSelectRequest: _openPdiRequest,
-        onCreateRequest: _createAndOpenRequest,
-        onSignOut: _handleSignOut,
-        onOpenProfile: _openTechnicianProfileSheet,
-      );
+      switch (user.role) {
+        case UserRole.customer:
+          return CustomerDashboardScreen(
+            currentUser: user,
+            vehicles: _vehicles,
+            requests: _requests,
+            onAddVehicle: _handleAddVehicle,
+            onSubmitPdiRequest: _handleCustomerSubmitPdi,
+            onOpenCompletedReport: _openPdiRequest,
+            onSignOut: _handleSignOut,
+          );
+        case UserRole.manager:
+          return ManagerDispatchScreen(
+            currentUser: user,
+            requests: _requests,
+            inspectors: _profiles,
+            onAcceptRequest: _handleAcceptRequest,
+            onRejectRequest: _handleRejectRequest,
+            onAllotInspector: _handleAllotInspector,
+            onSignOut: _handleSignOut,
+          );
+        case UserRole.admin:
+          return AdminConsoleScreen(
+            currentUser: user,
+            profiles: _profiles,
+            requests: _requests,
+            audits: _audits,
+            onCreateProfile: _handleAdminCreateProfile,
+            onUpdateProfile: _handleAdminUpdateProfile,
+            onLaunchInspection: _openPdiRequest,
+            onSignOut: _handleSignOut,
+          );
+        case UserRole.inspector:
+        case UserRole.technician:
+          final mine = _requests
+              .where(
+                (r) =>
+                    (r.status == PdiRequestStatus.assigned ||
+                        r.status == PdiRequestStatus.inProgress ||
+                        r.status == PdiRequestStatus.completed) &&
+                    (r.assignedInspectorId == user.id ||
+                        r.assignedInspectorEmail?.toLowerCase() ==
+                            user.email.toLowerCase()),
+              )
+              .toList();
+          final queue = mine.isNotEmpty
+              ? mine
+              : _requests
+                  .where(
+                    (r) =>
+                        r.status == PdiRequestStatus.assigned ||
+                        r.status == PdiRequestStatus.inProgress ||
+                        r.status == PdiRequestStatus.completed,
+                  )
+                  .toList();
+          return AllottedPdiListScreen(
+            technician: user.toTechnicianAccount(),
+            metadata: _metadata,
+            requests: queue,
+            onSelectRequest: _openPdiRequest,
+            onCreateRequest: _createAndOpenRequest,
+            onSignOut: _handleSignOut,
+            onOpenProfile: _openProfileSheet,
+          );
+      }
     }
 
     // Stage 3: Active 5-Step PDI Inspection
@@ -346,103 +559,76 @@ class _PdiWorkflowShellState extends State<PdiWorkflowShell> {
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
-          tooltip: 'Back to Allotted Queue',
+          tooltip: 'Back to Dashboard',
           icon: const Icon(Icons.arrow_back),
           onPressed: () => setState(() => _activePdiId = null),
         ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Row(
-              children: <Widget>[
-                Text(
-                  activeState.pdiId,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 16,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: activeState.powertrain == PowertrainType.ev
-                        ? const Color(0xFFD1FAE5)
-                        : const Color(0xFFFEF3C7),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    activeState.powertrain.code,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      color: activeState.powertrain == PowertrainType.ev
-                          ? const Color(0xFF065F46)
-                          : const Color(0xFF92400E),
-                    ),
-                  ),
-                ),
-              ],
+            Text(
+              '${activeState.pdiId} · ${activeState.powertrain.code}',
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 15.5,
+              ),
             ),
             Text(
               '${activeState.customerId} · ${activeState.customerName}',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
+              style: Theme.of(context).textTheme.bodySmall,
               overflow: TextOverflow.ellipsis,
             ),
           ],
         ),
         actions: <Widget>[
           IconButton(
-            tooltip: 'Technician Profile & Build Info',
+            tooltip: 'Profile & Build Info',
             icon: const Icon(Icons.verified_user_outlined),
-            onPressed: _openTechnicianProfileSheet,
+            onPressed: _openProfileSheet,
           ),
         ],
       ),
       body: screens[_currentStep],
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _currentStep,
-        onDestinationSelected: (idx) {
-          if (idx > 0 && !activeState.isStep1Complete) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text(
-                  'Complete Step 1 intake, VIN photo & tools (or tap Quick Fill) first.',
+      bottomNavigationBar: user.role == UserRole.customer
+          ? null
+          : NavigationBar(
+              selectedIndex: _currentStep,
+              onDestinationSelected: (idx) {
+                if (idx > 0 && !activeState.isStep1Complete) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Complete Step 1 intake, VIN photo & tools (or tap Quick Fill) first.',
+                      ),
+                    ),
+                  );
+                  return;
+                }
+                _goToStep(idx);
+              },
+              destinations: const <NavigationDestination>[
+                NavigationDestination(
+                  icon: Icon(Icons.assignment_outlined),
+                  label: 'Intake',
                 ),
-              ),
-            );
-            return;
-          }
-          _goToStep(idx);
-        },
-        destinations: const <NavigationDestination>[
-          NavigationDestination(
-            icon: Icon(Icons.assignment_outlined),
-            label: 'Intake',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.directions_car_outlined),
-            label: 'Panels',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.speed_outlined),
-            label: 'Meters',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.graphic_eq),
-            label: 'Road',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.fact_check_outlined),
-            label: 'Report',
-          ),
-        ],
-      ),
+                NavigationDestination(
+                  icon: Icon(Icons.directions_car_outlined),
+                  label: 'Panels',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.speed_outlined),
+                  label: 'Meters',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.graphic_eq),
+                  label: 'Road',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.fact_check_outlined),
+                  label: 'Report',
+                ),
+              ],
+            ),
     );
   }
 }

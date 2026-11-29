@@ -22,10 +22,18 @@ import {
   createSampleSegmentsState,
   ELECTRICAL_CHECK_ITEMS,
 } from './data/segmentsConfig';
-import { INITIAL_ALLOTTED_PDI_REQUESTS } from './data/pdiRequestsData';
+import {
+  INITIAL_CREDENTIAL_AUDITS,
+  INITIAL_CUSTOMER_VEHICLES,
+  INITIAL_USER_PROFILES,
+  INITIAL_WORKFLOW_PDI_REQUESTS,
+} from './data/rbacSeedData';
+import { evaluateFinalPdiReport } from './data/reportEngine';
 import {
   AcousticEvent,
   CheckStatus,
+  CredentialAuditEvent,
+  CustomerVehicleRecord,
   DefectSeverity,
   DefectType,
   DrivingPromptId,
@@ -43,16 +51,19 @@ import {
   Step2PanelsState,
   Step3MetersState,
   Step4RoadTrialState,
-  TechnicianSession,
   ToolId,
   TyreConditionReading,
   TyrePositionId,
+  UserProfileRecord,
   VehicleIntakeData,
   VinOdometerPhoto,
 } from './types/pdi';
 import { ActiveStep, TopBar } from './components/TopBar';
 import { TechnicianLoginPage } from './components/TechnicianLoginPage';
 import { AllottedPdiListPage } from './components/AllottedPdiListPage';
+import { CustomerDashboardPage } from './components/CustomerDashboardPage';
+import { ManagerDispatchPage } from './components/ManagerDispatchPage';
+import { AdminConsolePage } from './components/AdminConsolePage';
 import { VehicleIntakeSection } from './components/VehicleIntakeSection';
 import { ToolReadinessSection } from './components/ToolReadinessSection';
 import { ReadinessGateCard } from './components/ReadinessGateCard';
@@ -67,8 +78,19 @@ import {
   getEnvBadgeClasses,
   TechnicianProfile,
 } from './config/appConfig';
+import {
+  fetchCurrentUserProfile,
+  getSupabaseWebClient,
+  isSupabaseWebConfigured,
+  signOutSupabase,
+  syncAdminProfileUpdate,
+  syncCustomerVehicleToSupabase,
+} from './services/supabaseWebClient';
 
-const PDI_REQUESTS_STORAGE_KEY = 'baycheck_pdi_requests_queue_v2';
+const PDI_REQUESTS_STORAGE_KEY = 'baycheck_pdi_requests_queue_v3';
+const USER_PROFILES_STORAGE_KEY = 'baycheck_pdi_users_v1';
+const CUSTOMER_VEHICLES_STORAGE_KEY = 'baycheck_pdi_vehicles_v1';
+const CREDENTIAL_AUDITS_STORAGE_KEY = 'baycheck_pdi_cred_audits_v1';
 const TECH_PROFILE_STORAGE_KEY = 'baycheck_pdi_technician_profile_v1';
 
 interface SavedPdiDraft {
@@ -83,18 +105,23 @@ function getDraftStorageKey(pdiId: string): string {
   return `baycheck_pdi_draft_${pdiId}`;
 }
 
-function loadSavedRequestsQueue(): PdiRequestRecord[] {
+function loadJsonArray<T>(key: string, fallback: T[]): T[] {
   try {
-    const raw = window.localStorage.getItem(PDI_REQUESTS_STORAGE_KEY);
-    if (!raw) return INITIAL_ALLOTTED_PDI_REQUESTS;
-    const parsed = JSON.parse(raw) as PdiRequestRecord[];
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      return INITIAL_ALLOTTED_PDI_REQUESTS;
-    }
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as T[];
+    if (!Array.isArray(parsed) || parsed.length === 0) return fallback;
     return parsed;
   } catch {
-    return INITIAL_ALLOTTED_PDI_REQUESTS;
+    return fallback;
   }
+}
+
+function loadSavedRequestsQueue(): PdiRequestRecord[] {
+  return loadJsonArray<PdiRequestRecord>(
+    PDI_REQUESTS_STORAGE_KEY,
+    INITIAL_WORKFLOW_PDI_REQUESTS
+  );
 }
 
 function buildInitialIntakeFromRequest(req: PdiRequestRecord): Step1IntakeState {
@@ -272,9 +299,30 @@ function loadSavedTechnicianProfile(): TechnicianProfile {
 }
 
 export default function App() {
-  // Home Flow State: Login Page -> Allotted PDI Queue -> Active PDI Inspection
-  const [technicianSession, setTechnicianSession] =
-    useState<TechnicianSession | null>(null);
+  // Multi-Role Auth & Portal State (Supabase + Preview fallback)
+  const [currentUser, setCurrentUser] = useState<UserProfileRecord | null>(null);
+  const [userProfiles, setUserProfiles] = useState<UserProfileRecord[]>(() =>
+    loadJsonArray<UserProfileRecord>(
+      USER_PROFILES_STORAGE_KEY,
+      INITIAL_USER_PROFILES
+    )
+  );
+  const [customerVehicles, setCustomerVehicles] = useState<
+    CustomerVehicleRecord[]
+  >(() =>
+    loadJsonArray<CustomerVehicleRecord>(
+      CUSTOMER_VEHICLES_STORAGE_KEY,
+      INITIAL_CUSTOMER_VEHICLES
+    )
+  );
+  const [credentialAudits, setCredentialAudits] = useState<
+    CredentialAuditEvent[]
+  >(() =>
+    loadJsonArray<CredentialAuditEvent>(
+      CREDENTIAL_AUDITS_STORAGE_KEY,
+      INITIAL_CREDENTIAL_AUDITS
+    )
+  );
   const [pdiRequests, setPdiRequests] = useState<PdiRequestRecord[]>(() =>
     loadSavedRequestsQueue()
   );
@@ -305,17 +353,70 @@ export default function App() {
 
   const validation = useMemo(() => validateStep1(intakeState), [intakeState]);
 
-  // Persist allotted PDI queue statuses/additions
+  // Hydrate Supabase Auth session on mount (including Google OAuth redirects)
+  useEffect(() => {
+    if (!isSupabaseWebConfigured()) return;
+    const client = getSupabaseWebClient();
+    if (!client) return;
+
+    let mounted = true;
+    const hydrate = async () => {
+      const profile = await fetchCurrentUserProfile();
+      if (!mounted || !profile) return;
+      if (!profile.isActive) return;
+      setCurrentUser(profile);
+      setUserProfiles((prev) =>
+        prev.some((u) => u.id === profile.id || u.email === profile.email)
+          ? prev
+          : [profile, ...prev]
+      );
+      setTechnicianProfile({
+        name: profile.fullName,
+        inspectorId: profile.employeeCode ?? profile.customerCode ?? 'INSP-01',
+      });
+    };
+
+    void hydrate();
+
+    const { data: sub } = client.auth.onAuthStateChange((_event, session) => {
+      if (!mounted) return;
+      if (!session) {
+        setCurrentUser(null);
+        setActivePdiId(null);
+      } else {
+        void hydrate();
+      }
+    });
+
+    return () => {
+      mounted = false;
+      sub.subscription.unsubscribe();
+    };
+  }, []);
+
+  // Persist PDI requests, profiles, vehicles, and credential audits
   useEffect(() => {
     try {
       window.localStorage.setItem(
         PDI_REQUESTS_STORAGE_KEY,
         JSON.stringify(pdiRequests)
       );
+      window.localStorage.setItem(
+        USER_PROFILES_STORAGE_KEY,
+        JSON.stringify(userProfiles)
+      );
+      window.localStorage.setItem(
+        CUSTOMER_VEHICLES_STORAGE_KEY,
+        JSON.stringify(customerVehicles)
+      );
+      window.localStorage.setItem(
+        CREDENTIAL_AUDITS_STORAGE_KEY,
+        JSON.stringify(credentialAudits)
+      );
     } catch {
       // Ignore storage quota limits
     }
-  }, [pdiRequests]);
+  }, [pdiRequests, userProfiles, customerVehicles, credentialAudits]);
 
   // Persist active PDI inspection draft keyed by unique pdiId
   useEffect(() => {
@@ -361,21 +462,141 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [sampleNotice]);
 
-  // Technician Auth & Allotted Queue handlers
-  const handleTechnicianLogin = (session: TechnicianSession) => {
-    setTechnicianSession(session);
+  // Auth & Role Handlers
+  const handleAuthenticated = (profile: UserProfileRecord) => {
+    setCurrentUser(profile);
     setTechnicianProfile({
-      name: session.name,
-      inspectorId: session.technicianId,
+      name: profile.fullName,
+      inspectorId: profile.employeeCode ?? profile.customerCode ?? 'INSP-01',
     });
     setActivePdiId(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleTechnicianSignOut = () => {
+  const handleRegisterCustomerProfile = (profile: UserProfileRecord) => {
+    setUserProfiles((prev) =>
+      prev.some((u) => u.email.toLowerCase() === profile.email.toLowerCase())
+        ? prev
+        : [profile, ...prev]
+    );
+  };
+
+  const handleSignOut = () => {
+    void signOutSupabase();
     setActivePdiId(null);
-    setTechnicianSession(null);
+    setCurrentUser(null);
     setSampleNotice(null);
+  };
+
+  // Customer Vehicle & Booking handlers
+  const handleAddCustomerVehicle = (vehicle: CustomerVehicleRecord) => {
+    setCustomerVehicles((prev) => [vehicle, ...prev]);
+    void syncCustomerVehicleToSupabase(vehicle);
+  };
+
+  const handleCustomerSubmitPdi = (request: PdiRequestRecord) => {
+    setPdiRequests((prev) => [request, ...prev]);
+  };
+
+  // Manager Dispatch handlers
+  const handleAcceptRequest = (pdiId: string) => {
+    const nowLabel = `Today · ${new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    })}`;
+    setPdiRequests((prev) =>
+      prev.map((item) =>
+        item.pdiId === pdiId
+          ? {
+              ...item,
+              status: 'Accepted',
+              acceptedByName: currentUser?.fullName ?? 'Dispatch Manager',
+              acceptedAt: nowLabel,
+              rejectionReason: undefined,
+            }
+          : item
+      )
+    );
+  };
+
+  const handleRejectRequest = (pdiId: string, reason: string) => {
+    setPdiRequests((prev) =>
+      prev.map((item) =>
+        item.pdiId === pdiId
+          ? {
+              ...item,
+              status: 'Rejected',
+              rejectionReason: reason,
+            }
+          : item
+      )
+    );
+  };
+
+  const handleAllotInspector = (
+    pdiId: string,
+    inspector: UserProfileRecord
+  ) => {
+    const nowLabel = `Today · ${new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    })}`;
+    setPdiRequests((prev) =>
+      prev.map((item) =>
+        item.pdiId === pdiId
+          ? {
+              ...item,
+              status: 'Assigned',
+              assignedInspectorId: inspector.id,
+              assignedInspectorCode: inspector.employeeCode,
+              assignedInspectorName: inspector.fullName,
+              assignedInspectorEmail: inspector.email,
+              allottedByName: currentUser?.fullName ?? 'Dispatch Manager',
+              allottedAt: nowLabel,
+            }
+          : item
+      )
+    );
+  };
+
+  // Admin Profile & Credential handlers
+  const handleAdminCreateProfile = (
+    profile: UserProfileRecord,
+    auditSummary: string
+  ) => {
+    setUserProfiles((prev) => [profile, ...prev]);
+    setCredentialAudits((prev) => [
+      {
+        id: `aud-${Date.now()}`,
+        targetUserId: profile.id,
+        targetName: profile.fullName,
+        performedByName: currentUser?.fullName ?? 'System Admin',
+        actionType: 'created_employee',
+        summary: auditSummary,
+        createdAt: new Date().toISOString(),
+      },
+      ...prev,
+    ]);
+  };
+
+  const handleAdminUpdateProfile = (
+    updated: UserProfileRecord,
+    auditEvent?: Omit<CredentialAuditEvent, 'id' | 'createdAt'>
+  ) => {
+    setUserProfiles((prev) =>
+      prev.map((u) => (u.id === updated.id ? updated : u))
+    );
+    void syncAdminProfileUpdate(updated);
+    if (auditEvent) {
+      setCredentialAudits((prev) => [
+        {
+          ...auditEvent,
+          id: `aud-${Date.now()}`,
+          createdAt: new Date().toISOString(),
+        },
+        ...prev,
+      ]);
+    }
   };
 
   const handleStartPdiRequest = (request: PdiRequestRecord) => {
@@ -389,7 +610,11 @@ export default function App() {
     setActiveStep(request.status === 'Completed' ? 5 : 1);
     setSampleNotice(null);
 
-    if (request.status === 'Assigned') {
+    if (
+      request.status === 'Assigned' &&
+      currentUser &&
+      currentUser.role !== 'customer'
+    ) {
       setPdiRequests((prev) =>
         prev.map((item) =>
           item.pdiId === request.pdiId
@@ -401,9 +626,18 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleCreatePdiRequest = (created: PdiRequestRecord) => {
-    setPdiRequests((prev) => [created, ...prev]);
-    handleStartPdiRequest(created);
+  const handleCreateWalkInRequest = (created: PdiRequestRecord) => {
+    const assigned: PdiRequestRecord = currentUser
+      ? {
+          ...created,
+          assignedInspectorId: currentUser.id,
+          assignedInspectorCode: currentUser.employeeCode,
+          assignedInspectorName: currentUser.fullName,
+          assignedInspectorEmail: currentUser.email,
+        }
+      : created;
+    setPdiRequests((prev) => [assigned, ...prev]);
+    handleStartPdiRequest(assigned);
   };
 
   const handleBackToQueue = () => {
@@ -997,10 +1231,38 @@ export default function App() {
         return prev;
       });
     }
-    if (step === 5 && activePdiId) {
+    if (step === 5 && activePdiId && currentUser?.role !== 'customer') {
+      const reportEval = evaluateFinalPdiReport(
+        intakeState,
+        panelsState,
+        metersState,
+        roadTrialState,
+        segmentsState
+      );
+      const completedStamp = new Date().toLocaleString([], {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      const highlights: string[] = [
+        `${reportEval.counts.panelsClean} panels verified clean · ${reportEval.counts.totalDefectPins} defect pins logged.`,
+        `${reportEval.counts.electricalIssues} electrical issues · ${reportEval.counts.mechanicalIssues + reportEval.counts.fluidIssues} mechanical/fluid flags.`,
+        `${reportEval.counts.activeDtcs} active OBD2 DTCs · ${reportEval.counts.acousticEvents} road trial acoustic notes.`,
+      ];
       setPdiRequests((prev) =>
         prev.map((item) =>
-          item.pdiId === activePdiId ? { ...item, status: 'Completed' } : item
+          item.pdiId === activePdiId
+            ? {
+                ...item,
+                status: 'Completed',
+                healthScore: reportEval.score,
+                verdictLabel: reportEval.verdict,
+                completedAt: completedStamp,
+                reportHighlights: highlights,
+              }
+            : item
         )
       );
     }
@@ -1108,20 +1370,98 @@ export default function App() {
     }
   };
 
-  // Stage 1: Home Page = Technician Login
-  if (!technicianSession) {
-    return <TechnicianLoginPage onLogin={handleTechnicianLogin} />;
+  // Stage 1: Unified Multi-Role Login / Sign-Up / Google Auth
+  if (!currentUser) {
+    return (
+      <TechnicianLoginPage
+        userProfiles={userProfiles}
+        onAuthenticated={handleAuthenticated}
+        onRegisterCustomerProfile={handleRegisterCustomerProfile}
+      />
+    );
   }
 
-  // Stage 2: Allotted PDI Request Queue
+  // Stage 2: Role-Specific Dashboards when no active inspection is open
   if (!activePdiId) {
+    if (currentUser.role === 'customer') {
+      return (
+        <CustomerDashboardPage
+          currentUser={currentUser}
+          vehicles={customerVehicles}
+          requests={pdiRequests}
+          onAddVehicle={handleAddCustomerVehicle}
+          onCreatePdiRequest={handleCustomerSubmitPdi}
+          onOpenCompletedReport={handleStartPdiRequest}
+          onSignOut={handleSignOut}
+        />
+      );
+    }
+
+    if (currentUser.role === 'manager') {
+      return (
+        <ManagerDispatchPage
+          currentUser={currentUser}
+          requests={pdiRequests}
+          inspectors={userProfiles}
+          onAcceptRequest={handleAcceptRequest}
+          onRejectRequest={handleRejectRequest}
+          onAllotInspector={handleAllotInspector}
+          onSignOut={handleSignOut}
+        />
+      );
+    }
+
+    if (currentUser.role === 'admin') {
+      return (
+        <AdminConsolePage
+          currentUser={currentUser}
+          userProfiles={userProfiles}
+          vehicles={customerVehicles}
+          requests={pdiRequests}
+          credentialAudits={credentialAudits}
+          onCreateProfile={handleAdminCreateProfile}
+          onUpdateProfile={handleAdminUpdateProfile}
+          onAcceptRequest={handleAcceptRequest}
+          onAllotInspector={handleAllotInspector}
+          onLaunchInspection={handleStartPdiRequest}
+          onSignOut={handleSignOut}
+        />
+      );
+    }
+
+    // Inspector & Technician Portal: show allotted requests assigned to this user (plus any unassigned ready jobs if none assigned yet)
+    const assignedToMe = pdiRequests.filter(
+      (req) =>
+        (req.status === 'Assigned' ||
+          req.status === 'In Progress' ||
+          req.status === 'Completed') &&
+        (req.assignedInspectorId === currentUser.id ||
+          req.assignedInspectorEmail?.toLowerCase() ===
+            currentUser.email.toLowerCase())
+    );
+    const inspectorQueue =
+      assignedToMe.length > 0
+        ? assignedToMe
+        : pdiRequests.filter(
+            (req) =>
+              req.status === 'Assigned' ||
+              req.status === 'In Progress' ||
+              req.status === 'Completed'
+          );
+
     return (
       <AllottedPdiListPage
-        technician={technicianSession}
-        requests={pdiRequests}
+        technician={{
+          technicianId: currentUser.employeeCode ?? currentUser.id,
+          name: currentUser.fullName,
+          email: currentUser.email,
+          bayZone: currentUser.bayZone ?? 'Field Operations',
+          role: currentUser.role,
+        }}
+        requests={inspectorQueue}
         onStartRequest={handleStartPdiRequest}
-        onCreateRequest={handleCreatePdiRequest}
-        onSignOut={handleTechnicianSignOut}
+        onCreateRequest={handleCreateWalkInRequest}
+        onSignOut={handleSignOut}
       />
     );
   }

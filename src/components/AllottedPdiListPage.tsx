@@ -150,6 +150,10 @@ export function AllottedPdiListPage({
           <div className="hidden sm:flex items-center gap-2 text-xs text-slate-600 truncate">
             <span className="font-semibold text-slate-900">{technician.name}</span>
             <span aria-hidden="true">·</span>
+            <span className="capitalize">
+              {technician.role ?? 'Inspector'}
+            </span>
+            <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums">{technician.technicianId}</span>
             <span aria-hidden="true">·</span>
             <span className="truncate">{technician.email}</span>
@@ -171,7 +175,9 @@ export function AllottedPdiListPage({
         <div className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-slate-200">
           <div>
             <div className="text-xs text-slate-500 flex flex-wrap items-center gap-2">
-              <span>Technician Queue</span>
+              <span className="capitalize">
+                {technician.role ?? 'Technician'} Queue
+              </span>
               <span aria-hidden="true">·</span>
               <span>{technician.bayZone}</span>
               <span aria-hidden="true">·</span>
