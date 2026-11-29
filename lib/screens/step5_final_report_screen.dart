@@ -264,8 +264,15 @@ class _Step5FinalReportScreenState extends State<Step5FinalReportScreen> {
           ],
         ),
         _ReportCard(
-          title: '2. Panel Photos & Defect Pins',
+          title: '2. 4-Side Overview, Paint & Panel Pins',
           lines: <String>[
+            '4-Side Photos Captured: ${widget.state.sideOverviews.where((s) => s.photoPath != null).length}/4 · Colour Mismatches: ${widget.state.colourMismatchCount}',
+            ...widget.state.sideOverviews
+                .where((s) => s.hasColourMismatch)
+                .map(
+                  (s) =>
+                      '• Colour Mismatch on ${s.side.label}${s.mismatchNote.isNotEmpty ? ': ${s.mismatchNote}' : ''}',
+                ),
             'Reviewed Panels: ${widget.state.panels.where((p) => p.status != PanelStatus.pending).length}/${widget.state.panels.length}',
             'Tagged Imperfections: ${widget.state.totalImperfections}',
             ...widget.state.panels
@@ -279,7 +286,38 @@ class _Step5FinalReportScreenState extends State<Step5FinalReportScreen> {
           ],
         ),
         _ReportCard(
-          title: '3. Paint, Tyres & Battery / OBD',
+          title: '3. Outer Electricals, Cabin Controls & Openers',
+          lines: <String>[
+            'Checked: ${widget.state.electricalChecks.where((e) => e.status != CheckItemStatus.pending).length}/${widget.state.electricalChecks.length} · Flagged Issues: ${widget.state.electricalIssueCount}',
+            ...widget.state.electricalChecks
+                .where((e) => e.isFlagged)
+                .map(
+                  (e) =>
+                      '• ${e.label}${e.note.isNotEmpty ? ' — ${e.note}' : ''}',
+                ),
+          ],
+        ),
+        _ReportCard(
+          title: '4. Mechanical, Fluid Levels, Leaks & Brakes',
+          lines: <String>[
+            'Fluids Checked: ${widget.state.fluidChecks.where((f) => f.level != FluidLevelStatus.pending).length}/${widget.state.fluidChecks.length} · Low/Abnormal/Leaks: ${widget.state.fluidIssueCount}',
+            ...widget.state.fluidChecks
+                .where((f) => f.isFlagged)
+                .map(
+                  (f) =>
+                      '• ${f.label}: ${f.level.label}${f.leakNoted ? ' [LEAK NOTED]' : ''}${f.note.isNotEmpty ? ' — ${f.note}' : ''}',
+                ),
+            'Engine, Clutch, Gearbox & Brakes Flagged: ${widget.state.mechanicalIssueCount}',
+            ...widget.state.mechanicalChecks
+                .where((m) => m.isFlagged)
+                .map(
+                  (m) =>
+                      '• ${m.label}${m.conditionTag.isNotEmpty ? ' [${m.conditionTag}]' : ''}${m.note.isNotEmpty ? ' — ${m.note}' : ''}',
+                ),
+          ],
+        ),
+        _ReportCard(
+          title: '5. Paint Gauge, Tyres & Battery / OBD',
           lines: <String>[
             'Paint Repaint / Filler Alerts: $paintAlerts',
             'Flagged Tyres (<3.0mm or Sidewall): $tyreAlerts',
@@ -288,7 +326,7 @@ class _Step5FinalReportScreenState extends State<Step5FinalReportScreen> {
           ],
         ),
         _ReportCard(
-          title: '4. Road Trial Acoustic Markers',
+          title: '6. Road Trial Acoustic Markers',
           lines: <String>[
             'Audio Duration: ${widget.state.roadTrialDurationSec}s',
             'Tagged Anomalies: ${widget.state.acousticEvents.length}',

@@ -15,11 +15,20 @@ import {
   X,
 } from 'lucide-react';
 import {
+  InspectionSegmentsState,
   Step1IntakeState,
   Step2PanelsState,
   Step3MetersState,
   Step4RoadTrialState,
 } from '../types/pdi';
+import {
+  ELECTRICAL_CHECK_ITEMS,
+  EXTERIOR_SIDES,
+  FLUID_CHECK_ITEMS,
+  isElectricalFlagged,
+  isFluidFlagged,
+  MECHANICAL_CHECK_ITEMS,
+} from '../data/segmentsConfig';
 import {
   buildUnifiedMlExportPayload,
   buildWhatsAppSummaryText,
@@ -51,6 +60,7 @@ import { ActiveStep } from './TopBar';
 interface Step5FinalReportProps {
   intakeState: Step1IntakeState;
   panelsState: Step2PanelsState;
+  segmentsState: InspectionSegmentsState;
   metersState: Step3MetersState;
   roadTrialState: Step4RoadTrialState;
   technicianProfile: TechnicianProfile;
@@ -61,6 +71,7 @@ interface Step5FinalReportProps {
 export function Step5FinalReport({
   intakeState,
   panelsState,
+  segmentsState,
   metersState,
   roadTrialState,
   technicianProfile,
@@ -79,9 +90,10 @@ export function Step5FinalReport({
         intakeState,
         panelsState,
         metersState,
-        roadTrialState
+        roadTrialState,
+        segmentsState
       ),
-    [intakeState, panelsState, metersState, roadTrialState]
+    [intakeState, panelsState, metersState, roadTrialState, segmentsState]
   );
 
   const whatsappSummaryText = useMemo(
@@ -92,9 +104,18 @@ export function Step5FinalReport({
         metersState,
         roadTrialState,
         evaluation,
-        technicianProfile
+        technicianProfile,
+        segmentsState
       ),
-    [intakeState, panelsState, metersState, roadTrialState, evaluation, technicianProfile]
+    [
+      intakeState,
+      panelsState,
+      metersState,
+      roadTrialState,
+      evaluation,
+      technicianProfile,
+      segmentsState,
+    ]
   );
 
   const mlJsonString = useMemo(
@@ -106,12 +127,21 @@ export function Step5FinalReport({
           metersState,
           roadTrialState,
           evaluation,
-          technicianProfile
+          technicianProfile,
+          segmentsState
         ),
         null,
         2
       ),
-    [intakeState, panelsState, metersState, roadTrialState, evaluation, technicianProfile]
+    [
+      intakeState,
+      panelsState,
+      metersState,
+      roadTrialState,
+      evaluation,
+      technicianProfile,
+      segmentsState,
+    ]
   );
 
   const capturedPanelsForReport = useMemo(() => {
@@ -732,6 +762,171 @@ export function Step5FinalReport({
           </div>
         )}
       </section>
+
+      {/* 3B. 4-Side Exterior Colour Mismatch, Outer Electricals & Mechanical/Fluids Summary */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* 4-Side Colour Mismatch & Outer Electricals */}
+        <section className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                02B. 4-Side Colour Match &amp; Outer Electricals
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
+                {EXTERIOR_SIDES.filter((s) => Boolean(segmentsState.sides[s.id]?.photo)).length}/4 sides ·{' '}
+                {evaluation.counts.colourMismatches} colour mismatch ·{' '}
+                {evaluation.counts.electricalIssues} electrical issues
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onJumpToStep(2)}
+              className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium text-blue-700 hover:bg-blue-50 cursor-pointer"
+            >
+              Edit
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {EXTERIOR_SIDES.map((s) => {
+              const rec = segmentsState.sides[s.id];
+              return (
+                <div
+                  key={s.id}
+                  className={`rounded-lg border p-2 text-xs ${
+                    rec?.hasColourMismatch
+                      ? 'border-red-300 bg-red-50/50'
+                      : 'border-slate-200 bg-slate-50/60'
+                  }`}
+                >
+                  <div className="font-semibold text-slate-900">{s.shortLabel}</div>
+                  <div
+                    className={`mt-0.5 font-medium ${
+                      rec?.hasColourMismatch
+                        ? 'text-red-700'
+                        : rec?.photo
+                          ? 'text-emerald-700'
+                          : 'text-slate-400'
+                    }`}
+                  >
+                    {rec?.hasColourMismatch
+                      ? 'Colour Mismatch'
+                      : rec?.photo
+                        ? 'Match OK'
+                        : 'Pending'}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="pt-2 border-t border-slate-100">
+            <div className="text-xs font-semibold text-slate-700 mb-2">
+              Flagged Outer Electricals &amp; Controls
+            </div>
+            {evaluation.counts.electricalIssues === 0 ? (
+              <p className="text-xs text-emerald-800 font-medium">
+                No issues flagged across lights, horn, ORVMs, sensors, infotainment, windows, central locks, or body openers.
+              </p>
+            ) : (
+              <ul className="space-y-1.5 text-xs">
+                {ELECTRICAL_CHECK_ITEMS.filter((item) =>
+                  isElectricalFlagged(segmentsState.electricals[item.id])
+                ).map((item) => {
+                  const rec = segmentsState.electricals[item.id];
+                  return (
+                    <li key={item.id} className="text-red-800">
+                      <span className="font-semibold">{item.label}</span>
+                      {rec?.note ? ` — ${rec.note}` : ''}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </section>
+
+        {/* Mechanical, Fluid Levels, Leaks, Engine, Clutch & Brakes */}
+        <section className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                02C. Mechanical, Fluid Levels, Leaks &amp; Brakes
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
+                {evaluation.counts.fluidIssues} fluid/leak alerts ·{' '}
+                {evaluation.counts.mechanicalIssues} mechanical issues
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onJumpToStep(2)}
+              className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium text-blue-700 hover:bg-blue-50 cursor-pointer"
+            >
+              Edit
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+            {FLUID_CHECK_ITEMS.map((f) => {
+              const rec = segmentsState.fluids[f.id];
+              const flagged = isFluidFlagged(rec);
+              return (
+                <div
+                  key={f.id}
+                  className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 ${
+                    flagged
+                      ? 'border-red-200 bg-red-50/40'
+                      : 'border-slate-200 bg-slate-50/50'
+                  }`}
+                >
+                  <span className="text-slate-700 truncate">{f.label}</span>
+                  <span
+                    className={`font-semibold shrink-0 ${
+                      rec?.leakNoted
+                        ? 'text-red-700'
+                        : rec?.level === 'Low' || rec?.level === 'Abnormal'
+                          ? 'text-amber-700'
+                          : rec?.level === 'Normal'
+                            ? 'text-emerald-700'
+                            : 'text-slate-400'
+                    }`}
+                  >
+                    {rec?.level ?? 'Pending'}
+                    {rec?.leakNoted ? ' · LEAK' : ''}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="pt-2 border-t border-slate-100">
+            <div className="text-xs font-semibold text-slate-700 mb-2">
+              Engine, NVH, Clutch, Gearbox &amp; Brakes Observations
+            </div>
+            <ul className="space-y-1.5 text-xs">
+              {MECHANICAL_CHECK_ITEMS.map((m) => {
+                const rec = segmentsState.mechanical[m.id];
+                if (!rec || (rec.status === 'Pending' && !rec.conditionTag && !rec.note)) {
+                  return null;
+                }
+                return (
+                  <li
+                    key={m.id}
+                    className={
+                      rec.status === 'Issue' ? 'text-red-800' : 'text-slate-700'
+                    }
+                  >
+                    <span className="font-semibold">{m.label}:</span>{' '}
+                    {rec.conditionTag || rec.status}
+                    {rec.note ? ` — ${rec.note}` : ''}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </section>
+      </div>
 
       {/* 4. Paint Thickness & Tyre Condition Readings */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

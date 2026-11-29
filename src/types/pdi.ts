@@ -216,5 +216,63 @@ export interface Step4RoadTrialState {
   audioFilePath: string | null;
 }
 
+export type InspectionSegmentId = 'paint_panels' | 'electricals' | 'mechanical';
+
+export type ExteriorSideId = 'left' | 'right' | 'front' | 'rear';
+
+export interface ExteriorSidePhoto {
+  localPath: string;
+  fileName: string;
+  previewUrl: string;
+  capturedAt: string;
+  source: 'camera_capture' | 'device_upload';
+}
+
+export interface ExteriorSideRecord {
+  side: ExteriorSideId;
+  photo: ExteriorSidePhoto | null;
+  hasColourMismatch: boolean;
+  mismatchNote: string;
+}
+
+export type CheckStatus = 'Pending' | 'OK' | 'Issue' | 'N/A';
+
+export interface OrvmDirections {
+  up: boolean;
+  down: boolean;
+  left: boolean;
+  right: boolean;
+}
+
+export interface ElectricalCheckRecord {
+  id: string;
+  status: CheckStatus;
+  note: string;
+  directions?: OrvmDirections;
+}
+
+export type FluidLevelStatus = 'Pending' | 'Normal' | 'Low' | 'Abnormal' | 'N/A';
+
+export interface FluidCheckRecord {
+  id: string;
+  level: FluidLevelStatus;
+  leakNoted: boolean;
+  note: string;
+}
+
+export interface MechanicalCheckRecord {
+  id: string;
+  status: CheckStatus;
+  conditionTag: string;
+  note: string;
+}
+
+export interface InspectionSegmentsState {
+  sides: Record<ExteriorSideId, ExteriorSideRecord>;
+  electricals: Record<string, ElectricalCheckRecord>;
+  fluids: Record<string, FluidCheckRecord>;
+  mechanical: Record<string, MechanicalCheckRecord>;
+}
+
 
 

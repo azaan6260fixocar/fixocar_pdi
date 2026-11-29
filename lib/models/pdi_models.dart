@@ -47,6 +47,231 @@ enum DefectSeverity {
   final int penaltyPoints;
 }
 
+enum ExteriorSideKey {
+  left('left', 'Left Side Photo'),
+  right('right', 'Right Side Photo'),
+  front('front', 'Front Photo'),
+  rear('rear', 'Rear Photo');
+
+  const ExteriorSideKey(this.code, this.label);
+  final String code;
+  final String label;
+}
+
+class ExteriorSideOverview {
+  const ExteriorSideOverview({
+    required this.side,
+    this.photoPath,
+    this.hasColourMismatch = false,
+    this.mismatchNote = '',
+  });
+
+  final ExteriorSideKey side;
+  final String? photoPath;
+  final bool hasColourMismatch;
+  final String mismatchNote;
+
+  ExteriorSideOverview copyWith({
+    String? photoPath,
+    bool clearPhoto = false,
+    bool? hasColourMismatch,
+    String? mismatchNote,
+  }) {
+    return ExteriorSideOverview(
+      side: side,
+      photoPath: clearPhoto ? null : (photoPath ?? this.photoPath),
+      hasColourMismatch: hasColourMismatch ?? this.hasColourMismatch,
+      mismatchNote: mismatchNote ?? this.mismatchNote,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'side': side.code,
+        'photo_path': photoPath,
+        'colour_mismatch': hasColourMismatch,
+        'mismatch_note': mismatchNote,
+      };
+}
+
+enum CheckItemStatus {
+  pending('Pending'),
+  ok('OK'),
+  issue('Issue'),
+  notApplicable('N/A');
+
+  const CheckItemStatus(this.label);
+  final String label;
+}
+
+class ElectricalCheckItem {
+  const ElectricalCheckItem({
+    required this.key,
+    required this.group,
+    required this.label,
+    this.status = CheckItemStatus.pending,
+    this.note = '',
+    this.supportsDirections = false,
+    this.dirUp = true,
+    this.dirDown = true,
+    this.dirLeft = true,
+    this.dirRight = true,
+  });
+
+  final String key;
+  final String group;
+  final String label;
+  final CheckItemStatus status;
+  final String note;
+  final bool supportsDirections;
+  final bool dirUp;
+  final bool dirDown;
+  final bool dirLeft;
+  final bool dirRight;
+
+  bool get hasDirectionFault =>
+      supportsDirections && !(dirUp && dirDown && dirLeft && dirRight);
+
+  bool get isFlagged => status == CheckItemStatus.issue || hasDirectionFault;
+
+  ElectricalCheckItem copyWith({
+    CheckItemStatus? status,
+    String? note,
+    bool? dirUp,
+    bool? dirDown,
+    bool? dirLeft,
+    bool? dirRight,
+  }) {
+    return ElectricalCheckItem(
+      key: key,
+      group: group,
+      label: label,
+      status: status ?? this.status,
+      note: note ?? this.note,
+      supportsDirections: supportsDirections,
+      dirUp: dirUp ?? this.dirUp,
+      dirDown: dirDown ?? this.dirDown,
+      dirLeft: dirLeft ?? this.dirLeft,
+      dirRight: dirRight ?? this.dirRight,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'key': key,
+        'group': group,
+        'label': label,
+        'status': status.name,
+        'note': note,
+        if (supportsDirections)
+          'directions': <String, bool>{
+            'up': dirUp,
+            'down': dirDown,
+            'left': dirLeft,
+            'right': dirRight,
+          },
+      };
+}
+
+enum FluidLevelStatus {
+  pending('Pending'),
+  normal('Normal'),
+  low('Low'),
+  abnormal('Abnormal'),
+  notApplicable('N/A');
+
+  const FluidLevelStatus(this.label);
+  final String label;
+}
+
+class FluidCheckItem {
+  const FluidCheckItem({
+    required this.key,
+    required this.label,
+    this.level = FluidLevelStatus.pending,
+    this.leakNoted = false,
+    this.note = '',
+  });
+
+  final String key;
+  final String label;
+  final FluidLevelStatus level;
+  final bool leakNoted;
+  final String note;
+
+  bool get isFlagged =>
+      level == FluidLevelStatus.low ||
+      level == FluidLevelStatus.abnormal ||
+      leakNoted;
+
+  FluidCheckItem copyWith({
+    FluidLevelStatus? level,
+    bool? leakNoted,
+    String? note,
+  }) {
+    return FluidCheckItem(
+      key: key,
+      label: label,
+      level: level ?? this.level,
+      leakNoted: leakNoted ?? this.leakNoted,
+      note: note ?? this.note,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'key': key,
+        'label': label,
+        'level': level.name,
+        'leak_noted': leakNoted,
+        'note': note,
+      };
+}
+
+class MechanicalCheckItem {
+  const MechanicalCheckItem({
+    required this.key,
+    required this.group,
+    required this.label,
+    this.status = CheckItemStatus.pending,
+    this.conditionTag = '',
+    this.note = '',
+    this.quickTags = const <String>[],
+  });
+
+  final String key;
+  final String group;
+  final String label;
+  final CheckItemStatus status;
+  final String conditionTag;
+  final String note;
+  final List<String> quickTags;
+
+  bool get isFlagged => status == CheckItemStatus.issue;
+
+  MechanicalCheckItem copyWith({
+    CheckItemStatus? status,
+    String? conditionTag,
+    String? note,
+  }) {
+    return MechanicalCheckItem(
+      key: key,
+      group: group,
+      label: label,
+      status: status ?? this.status,
+      conditionTag: conditionTag ?? this.conditionTag,
+      note: note ?? this.note,
+      quickTags: quickTags,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'key': key,
+        'group': group,
+        'label': label,
+        'status': status.name,
+        'condition_tag': conditionTag,
+        'note': note,
+      };
+}
+
 class ImperfectionPin {
   const ImperfectionPin({
     required this.id,
@@ -105,6 +330,7 @@ class PanelCaptureRecord {
     required this.panelGroup,
     required this.title,
     required this.framingTip,
+    this.paintPanelKey,
     this.status = PanelStatus.pending,
     this.photoPaths = const <String>[],
     this.videoPath,
@@ -117,6 +343,7 @@ class PanelCaptureRecord {
   final String panelGroup;
   final String title;
   final String framingTip;
+  final String? paintPanelKey;
   final PanelStatus status;
   final List<String> photoPaths;
   final String? videoPath;
@@ -140,6 +367,7 @@ class PanelCaptureRecord {
       panelGroup: panelGroup,
       title: title ?? this.title,
       framingTip: framingTip ?? this.framingTip,
+      paintPanelKey: paintPanelKey,
       status: status ?? this.status,
       photoPaths: photoPaths ?? this.photoPaths,
       videoPath: clearVideo ? null : (videoPath ?? this.videoPath),
@@ -215,7 +443,8 @@ class PaintPanelReading {
         'top': topUm,
         'mid': midUm,
         'low': lowUm,
-        'mean': meanUm != null ? double.parse(meanUm!.toStringAsFixed(1)) : null,
+        'mean':
+            meanUm != null ? double.parse(meanUm!.toStringAsFixed(1)) : null,
         'status': status.name,
       };
 }
@@ -373,7 +602,11 @@ class PdiInspectionState {
     required this.vinPhotoPath,
     required this.toolChecks,
     required this.baselineBatteryVolts,
+    required this.sideOverviews,
     required this.panels,
+    required this.electricalChecks,
+    required this.fluidChecks,
+    required this.mechanicalChecks,
     required this.paintReadings,
     required this.tyreReadings,
     required this.batteryRestingVolts,
@@ -402,7 +635,12 @@ class PdiInspectionState {
   final Map<String, bool> toolChecks;
   final String baselineBatteryVolts;
 
+  final List<ExteriorSideOverview> sideOverviews;
   final List<PanelCaptureRecord> panels;
+  final List<ElectricalCheckItem> electricalChecks;
+  final List<FluidCheckItem> fluidChecks;
+  final List<MechanicalCheckItem> mechanicalChecks;
+
   final List<PaintPanelReading> paintReadings;
   final List<TyreReading> tyreReadings;
 
@@ -470,15 +708,71 @@ class PdiInspectionState {
         (total, panel) => total + panel.imperfections.length,
       );
 
+  int get colourMismatchCount =>
+      sideOverviews.where((s) => s.hasColourMismatch).length;
+
+  int get electricalIssueCount =>
+      electricalChecks.where((e) => e.isFlagged).length;
+
+  int get fluidIssueCount => fluidChecks.where((f) => f.isFlagged).length;
+
+  int get mechanicalIssueCount =>
+      mechanicalChecks.where((m) => m.isFlagged).length;
+
   PdiVerdictReport evaluateVerdict() {
     var score = 100;
     final deductions = <String>[];
+
+    for (final side in sideOverviews) {
+      if (side.hasColourMismatch) {
+        score -= 8;
+        deductions.add(
+          'Colour mismatch on ${side.side.label}${side.mismatchNote.isNotEmpty ? ' (${side.mismatchNote})' : ''} -8',
+        );
+      }
+    }
 
     for (final panel in panels) {
       for (final pin in panel.imperfections) {
         score -= pin.severity.penaltyPoints;
         deductions.add(
           '${panel.title}: ${pin.defectType.label} (${pin.severity.label}) -${pin.severity.penaltyPoints}',
+        );
+      }
+    }
+
+    for (final item in electricalChecks) {
+      if (item.isFlagged) {
+        score -= 4;
+        deductions.add(
+          'Electrical · ${item.label}${item.note.isNotEmpty ? ' (${item.note})' : ''} -4',
+        );
+      }
+    }
+
+    for (final fluid in fluidChecks) {
+      if (fluid.leakNoted) {
+        score -= 10;
+        deductions.add('Fluid Leak Noted · ${fluid.label} -10');
+      }
+      if (fluid.level == FluidLevelStatus.low ||
+          fluid.level == FluidLevelStatus.abnormal) {
+        score -= 5;
+        deductions.add(
+          'Fluid ${fluid.level.label} · ${fluid.label} -5',
+        );
+      }
+    }
+
+    for (final mech in mechanicalChecks) {
+      if (mech.isFlagged) {
+        final isMajor = mech.key == 'brakes_condition' ||
+            mech.key == 'fluid_leaks_check' ||
+            mech.key == 'engine_missing';
+        final pts = isMajor ? 10 : 6;
+        score -= pts;
+        deductions.add(
+          'Mechanical · ${mech.label}${mech.conditionTag.isNotEmpty ? ' [${mech.conditionTag}]' : ''} -$pts',
         );
       }
     }
@@ -512,11 +806,12 @@ class PdiInspectionState {
       }
     }
 
-    final restV = double.tryParse(batteryRestingVolts.trim()) ??
-        parsedBaselineVolts;
+    final restV =
+        double.tryParse(batteryRestingVolts.trim()) ?? parsedBaselineVolts;
     if (restV != null && restV < 12.2) {
       score -= 8;
-      deductions.add('Low 12V resting voltage (${restV.toStringAsFixed(2)}V) -8');
+      deductions
+          .add('Low 12V resting voltage (${restV.toStringAsFixed(2)}V) -8');
     }
 
     final soh = double.tryParse(batterySohPct.trim());
@@ -555,9 +850,8 @@ class PdiInspectionState {
 
   String buildWhatsAppSummary(AppBuildMetadata metadata) {
     final report = evaluateVerdict();
-    final paintAlerts = paintReadings
-        .where((p) => p.status == PaintStatus.repaintAlert)
-        .length;
+    final paintAlerts =
+        paintReadings.where((p) => p.status == PaintStatus.repaintAlert).length;
     final tyreAlerts = tyreReadings.where((t) => t.isFlagged).length;
     final buf = StringBuffer()
       ..writeln('*BayCheck PDI Executive Report*')
@@ -568,21 +862,35 @@ class PdiInspectionState {
       ..writeln('Customer: $customerName ($whatsappNumber)')
       ..writeln('Location: $dealershipLocation')
       ..writeln('Vehicle: $make $model $variant ($color)')
-      ..writeln('VIN: ${vin.toUpperCase()} | Odo: $odometerKm km | ${powertrain.code}')
+      ..writeln(
+        'VIN: ${vin.toUpperCase()} | Odo: $odometerKm km | ${powertrain.code}',
+      )
       ..writeln('')
       ..writeln('*Inspection Highlights*')
-      ..writeln('• Panels Captured: ${panels.where((p) => p.status != PanelStatus.pending).length}/${panels.length}')
-      ..writeln('• Tagged Imperfections: $totalImperfections')
+      ..writeln(
+        '• 4-Side Colour Mismatch Flags: $colourMismatchCount',
+      )
+      ..writeln(
+        '• Panels Captured: ${panels.where((p) => p.status != PanelStatus.pending).length}/${panels.length} ($totalImperfections pins)',
+      )
+      ..writeln('• Outer Electricals & Controls Issues: $electricalIssueCount')
+      ..writeln(
+        '• Fluids, Leaks & Mechanical Issues: ${fluidIssueCount + mechanicalIssueCount}',
+      )
       ..writeln('• Paint Repaint/Filler Alerts: $paintAlerts')
       ..writeln('• Flagged Tyres: $tyreAlerts')
-      ..writeln('• 12V Battery Resting: ${batteryRestingVolts.isNotEmpty ? batteryRestingVolts : baselineBatteryVolts} V')
-      ..writeln('• OBD Status: ${obdZeroDtcs ? '0 DTCs Found' : '${obdDtcs.length} DTC(s) logged'}')
+      ..writeln(
+        '• 12V Battery Resting: ${batteryRestingVolts.isNotEmpty ? batteryRestingVolts : baselineBatteryVolts} V',
+      )
+      ..writeln(
+        '• OBD Status: ${obdZeroDtcs ? '0 DTCs Found' : '${obdDtcs.length} DTC(s) logged'}',
+      )
       ..writeln('• Road Trial Audio Markers: ${acousticEvents.length}')
       ..writeln('');
 
     if (report.deductions.isNotEmpty) {
       buf.writeln('*Key Findings*');
-      for (final item in report.deductions.take(8)) {
+      for (final item in report.deductions.take(12)) {
         buf.writeln('• $item');
       }
       buf.writeln('');
@@ -595,7 +903,7 @@ class PdiInspectionState {
   String buildMlJsonExport(AppBuildMetadata metadata) {
     final report = evaluateVerdict();
     final payload = <String, dynamic>{
-      'schema_version': '1.0',
+      'schema_version': '1.1',
       'session_id': sessionId,
       'app_build': metadata.toJson(),
       'vehicle': <String, dynamic>{
@@ -611,6 +919,7 @@ class PdiInspectionState {
         'health_score': report.healthScore,
         'label': report.verdictLabel,
       },
+      'exterior_four_sides': sideOverviews.map((s) => s.toJson()).toList(),
       'panels': panels
           .map(
             (p) => <String, dynamic>{
@@ -624,6 +933,11 @@ class PdiInspectionState {
             },
           )
           .toList(),
+      'outer_electricals': electricalChecks.map((e) => e.toJson()).toList(),
+      'mechanical_and_fluids': <String, dynamic>{
+        'fluids': fluidChecks.map((f) => f.toJson()).toList(),
+        'checks': mechanicalChecks.map((m) => m.toJson()).toList(),
+      },
       'instruments': <String, dynamic>{
         'paint_microns': <String, dynamic>{
           for (final p in paintReadings) p.panelKey: p.toJson(),
@@ -697,6 +1011,12 @@ class PdiInspectionState {
       instrumentReadings: PdiInstrumentReadingsPayload(
         paintReadings: <String, dynamic>{
           for (final p in paintReadings) p.panelKey: p.toJson(),
+          '_exterior_four_sides': sideOverviews.map((s) => s.toJson()).toList(),
+          '_outer_electricals':
+              electricalChecks.map((e) => e.toJson()).toList(),
+          '_mechanical_fluids': fluidChecks.map((f) => f.toJson()).toList(),
+          '_mechanical_checks':
+              mechanicalChecks.map((m) => m.toJson()).toList(),
         },
         tyreReadings: <String, dynamic>{
           for (final t in tyreReadings) t.positionCode: t.toJson(),
@@ -739,7 +1059,11 @@ class PdiInspectionState {
     String? vinPhotoPath,
     Map<String, bool>? toolChecks,
     String? baselineBatteryVolts,
+    List<ExteriorSideOverview>? sideOverviews,
     List<PanelCaptureRecord>? panels,
+    List<ElectricalCheckItem>? electricalChecks,
+    List<FluidCheckItem>? fluidChecks,
+    List<MechanicalCheckItem>? mechanicalChecks,
     List<PaintPanelReading>? paintReadings,
     List<TyreReading>? tyreReadings,
     String? batteryRestingVolts,
@@ -767,7 +1091,11 @@ class PdiInspectionState {
       vinPhotoPath: vinPhotoPath ?? this.vinPhotoPath,
       toolChecks: toolChecks ?? this.toolChecks,
       baselineBatteryVolts: baselineBatteryVolts ?? this.baselineBatteryVolts,
+      sideOverviews: sideOverviews ?? this.sideOverviews,
       panels: panels ?? this.panels,
+      electricalChecks: electricalChecks ?? this.electricalChecks,
+      fluidChecks: fluidChecks ?? this.fluidChecks,
+      mechanicalChecks: mechanicalChecks ?? this.mechanicalChecks,
       paintReadings: paintReadings ?? this.paintReadings,
       tyreReadings: tyreReadings ?? this.tyreReadings,
       batteryRestingVolts: batteryRestingVolts ?? this.batteryRestingVolts,
@@ -803,7 +1131,11 @@ class PdiInspectionState {
         for (final key in toolLabels.keys) key: false,
       },
       baselineBatteryVolts: '',
+      sideOverviews: buildDefaultSideOverviews(),
       panels: buildDefaultPanels(PowertrainType.ev),
+      electricalChecks: buildDefaultElectricalChecks(),
+      fluidChecks: buildDefaultFluidChecks(),
+      mechanicalChecks: buildDefaultMechanicalChecks(),
       paintReadings: buildDefaultPaintReadings(),
       tyreReadings: buildDefaultTyreReadings(),
       batteryRestingVolts: '',
@@ -820,7 +1152,235 @@ class PdiInspectionState {
     );
   }
 
-  static List<PanelCaptureRecord> buildDefaultPanels(PowertrainType powertrain) {
+  static List<ExteriorSideOverview> buildDefaultSideOverviews() =>
+      const <ExteriorSideOverview>[
+        ExteriorSideOverview(side: ExteriorSideKey.left),
+        ExteriorSideOverview(side: ExteriorSideKey.right),
+        ExteriorSideOverview(side: ExteriorSideKey.front),
+        ExteriorSideOverview(side: ExteriorSideKey.rear),
+      ];
+
+  static List<ElectricalCheckItem> buildDefaultElectricalChecks() =>
+      const <ElectricalCheckItem>[
+        // Exterior Lights & Horn
+        ElectricalCheckItem(
+          key: 'headlamps_drls',
+          group: 'Exterior Lights & Horn',
+          label: 'Headlamps (Low / High Beam) & DRLs',
+        ),
+        ElectricalCheckItem(
+          key: 'fog_lamps',
+          group: 'Exterior Lights & Horn',
+          label: 'Fog Lamps (Front / Rear)',
+        ),
+        ElectricalCheckItem(
+          key: 'turn_signals_hazards',
+          group: 'Exterior Lights & Horn',
+          label: 'Turn Signals / Indicators & Hazard Lights',
+        ),
+        ElectricalCheckItem(
+          key: 'tail_brake_reverse_lights',
+          group: 'Exterior Lights & Horn',
+          label: 'Tail Lamps, Brake Lights & Reverse Lamp',
+        ),
+        ElectricalCheckItem(
+          key: 'horn',
+          group: 'Exterior Lights & Horn',
+          label: 'Horn (Low / High Tone)',
+        ),
+
+        // ORVMs
+        ElectricalCheckItem(
+          key: 'orvm_left_fold',
+          group: 'ORVMs (Left & Right)',
+          label: 'Left ORVM Folding / Unfolding',
+        ),
+        ElectricalCheckItem(
+          key: 'orvm_right_fold',
+          group: 'ORVMs (Left & Right)',
+          label: 'Right ORVM Folding / Unfolding',
+        ),
+        ElectricalCheckItem(
+          key: 'orvm_left_adjust',
+          group: 'ORVMs (Left & Right)',
+          label: 'Left ORVM Mirror Adjust (Up / Down / Left / Right)',
+          supportsDirections: true,
+        ),
+        ElectricalCheckItem(
+          key: 'orvm_right_adjust',
+          group: 'ORVMs (Left & Right)',
+          label: 'Right ORVM Mirror Adjust (Up / Down / Left / Right)',
+          supportsDirections: true,
+        ),
+
+        // Sensors, Infotainment & Starting
+        ElectricalCheckItem(
+          key: 'reverse_parking_sensors',
+          group: 'Sensors, Infotainment & Starting',
+          label: 'Reverse Parking Sensors & Camera',
+        ),
+        ElectricalCheckItem(
+          key: 'infotainment_system',
+          group: 'Sensors, Infotainment & Starting',
+          label: 'Infotainment System (Touch, Audio, BT / CarPlay)',
+        ),
+        ElectricalCheckItem(
+          key: 'vehicle_starting',
+          group: 'Sensors, Infotainment & Starting',
+          label: 'Vehicle Starting / Ignition (or EV Ready)',
+        ),
+
+        // Steering & Power Windows
+        ElectricalCheckItem(
+          key: 'steering_function',
+          group: 'Steering & Power Windows',
+          label: 'Steering Feel, Centering & Lock',
+        ),
+        ElectricalCheckItem(
+          key: 'steering_control_buttons',
+          group: 'Steering & Power Windows',
+          label: 'Steering Mounted Control Buttons',
+        ),
+        ElectricalCheckItem(
+          key: 'power_windows_master',
+          group: 'Steering & Power Windows',
+          label: 'Power Windows — Master Driver Switch (All 4 + Lock)',
+        ),
+        ElectricalCheckItem(
+          key: 'power_windows_local',
+          group: 'Steering & Power Windows',
+          label: 'Power Windows — Local Door Switches (FL / FR / RL / RR)',
+        ),
+
+        // Central Locking & Openers
+        ElectricalCheckItem(
+          key: 'central_lock_remote',
+          group: 'Central Locking & Openers',
+          label: 'Central Lock — Remote Key Fob',
+        ),
+        ElectricalCheckItem(
+          key: 'central_lock_manual',
+          group: 'Central Locking & Openers',
+          label: 'Central Lock — Manual Physical Key',
+        ),
+        ElectricalCheckItem(
+          key: 'fuel_charge_lid_opener',
+          group: 'Central Locking & Openers',
+          label: 'Fuel Lid / Charging Flap Opener',
+        ),
+        ElectricalCheckItem(
+          key: 'dicky_boot_opener',
+          group: 'Central Locking & Openers',
+          label: 'Dicky / Boot / Tailgate Opener',
+        ),
+        ElectricalCheckItem(
+          key: 'bonnet_opener',
+          group: 'Central Locking & Openers',
+          label: 'Bonnet / Hood Opener & Safety Catch',
+        ),
+      ];
+
+  static List<FluidCheckItem> buildDefaultFluidChecks() =>
+      const <FluidCheckItem>[
+        FluidCheckItem(key: 'engine_oil', label: 'Engine Oil Level'),
+        FluidCheckItem(key: 'coolant', label: 'Coolant Level'),
+        FluidCheckItem(key: 'fuel_soc', label: 'Fuel Level / Battery SoC'),
+        FluidCheckItem(key: 'brake_oil', label: 'Brake Oil / Fluid Level'),
+        FluidCheckItem(
+          key: 'steering_oil',
+          label: 'Steering Oil Level (if applicable)',
+        ),
+        FluidCheckItem(
+          key: 'clutch_oil',
+          label: 'Clutch Oil Level (if applicable)',
+        ),
+        FluidCheckItem(key: 'wiper_water', label: 'Wiper Washer Water Level'),
+      ];
+
+  static List<MechanicalCheckItem> buildDefaultMechanicalChecks() =>
+      const <MechanicalCheckItem>[
+        MechanicalCheckItem(
+          key: 'fluid_leaks_check',
+          group: 'Engine & Under-Hood Health',
+          label: 'Visible Fluid Leaks (Engine Bay & Underbody)',
+          quickTags: <String>[
+            'Dry / Clean',
+            'Oil Seepage',
+            'Coolant Drip',
+            'Brake / Clutch Wetness',
+          ],
+        ),
+        MechanicalCheckItem(
+          key: 'engine_noise',
+          group: 'Engine & Under-Hood Health',
+          label: 'Engine / Powertrain Abnormal Noise',
+          quickTags: <String>[
+            'Quiet / Normal',
+            'Belt Squeal',
+            'Tappet / Knock',
+            'Motor / Bearing Whine',
+          ],
+        ),
+        MechanicalCheckItem(
+          key: 'engine_vibrations',
+          group: 'Engine & Under-Hood Health',
+          label: 'Idle & Rev Vibrations (Mounts / Cabin NVH)',
+          quickTags: <String>[
+            'Smooth',
+            'Mild Idle Shake',
+            'Harsh Mount Vibration',
+            'Steering Buzz',
+          ],
+        ),
+        MechanicalCheckItem(
+          key: 'engine_missing',
+          group: 'Engine & Under-Hood Health',
+          label: 'Engine Missing / Misfire / Rough Idle',
+          quickTags: <String>[
+            'No Misfire',
+            'Rough Cold Idle',
+            'Throttle Hesitation',
+            'N/A (EV)',
+          ],
+        ),
+        MechanicalCheckItem(
+          key: 'clutch_feel',
+          group: 'Clutch, Gearbox & Brakes',
+          label: 'Clutch Pedal Feel & Bite Point',
+          quickTags: <String>[
+            'Light / Normal',
+            'Hard Pedal',
+            'Spongy',
+            'High Bite / Judder',
+            'N/A (Auto/EV)',
+          ],
+        ),
+        MechanicalCheckItem(
+          key: 'gear_shifting',
+          group: 'Clutch, Gearbox & Brakes',
+          label: 'Gear Shifting & Selector Smoothness',
+          quickTags: <String>[
+            'Crisp / Smooth',
+            'Notchy 1st/2nd',
+            'Hard Reverse',
+            'AMT Jerk',
+          ],
+        ),
+        MechanicalCheckItem(
+          key: 'brakes_condition',
+          group: 'Clutch, Gearbox & Brakes',
+          label: 'Brakes Condition (Pedal Bite, Discs & Handbrake)',
+          quickTags: <String>[
+            'Firm Bite',
+            'Spongy Pedal',
+            'Squeal / Scrape',
+            'Weak Handbrake',
+          ],
+        ),
+      ];
+
+  static List<PanelCaptureRecord> buildDefaultPanels(
+      PowertrainType powertrain) {
     final isEv = powertrain == PowertrainType.ev;
     return <PanelCaptureRecord>[
       // Front (4)
@@ -828,125 +1388,157 @@ class PdiInspectionState {
         panelKey: 'front_bumper',
         panelGroup: 'Front',
         title: 'Front Bumper & Grille',
-        framingTip: 'Capture dead-center and 45-degree corners to inspect lip scrapes and sensor alignment.',
+        framingTip:
+            'Capture dead-center and 45-degree corners to inspect lip scrapes and sensor alignment.',
       ),
       const PanelCaptureRecord(
         panelKey: 'bonnet',
         panelGroup: 'Front',
         title: 'Bonnet / Hood',
-        framingTip: 'Use a low 45-degree reflection angle to reveal transit dings or clearcoat haze.',
+        paintPanelKey: 'bonnet',
+        framingTip:
+            'Use a low 45-degree reflection angle to reveal transit dings or clearcoat haze.',
       ),
       const PanelCaptureRecord(
         panelKey: 'front_windshield',
         panelGroup: 'Front',
         title: 'Front Windshield & Wipers',
-        framingTip: 'Check edges for stone chips, VIN etching clarity, and wiper cowl fitment.',
+        framingTip:
+            'Check edges for stone chips, VIN etching clarity, and wiper cowl fitment.',
       ),
       const PanelCaptureRecord(
         panelKey: 'headlamps_drls',
         panelGroup: 'Front',
         title: 'Headlamps & DRL Assembly',
-        framingTip: 'Inspect lenses for condensation, micro-scratches, and bumper-to-lamp gap symmetry.',
+        framingTip:
+            'Inspect lenses for condensation, micro-scratches, and bumper-to-lamp gap symmetry.',
       ),
       // Left Side (4)
       const PanelCaptureRecord(
         panelKey: 'fl_fender',
         panelGroup: 'Left Side',
         title: 'Front-Left Fender & Wheel Arch',
-        framingTip: 'Frame fender-to-bonnet and fender-to-door shut lines at 45 degrees.',
+        paintPanelKey: 'fl_fender',
+        framingTip:
+            'Frame fender-to-bonnet and fender-to-door shut lines at 45 degrees.',
       ),
       const PanelCaptureRecord(
         panelKey: 'fl_door',
         panelGroup: 'Left Side',
         title: 'Front-Left Door & ORVM',
-        framingTip: 'Stand 2 meters back at waist height to catch vertical reflection ripples.',
+        paintPanelKey: 'fl_door',
+        framingTip:
+            'Stand 2 meters back at waist height to catch vertical reflection ripples.',
       ),
       const PanelCaptureRecord(
         panelKey: 'rl_door',
         panelGroup: 'Left Side',
         title: 'Rear-Left Door & Rocker Sill',
-        framingTip: 'Inspect lower rocker cladding and door-handle recess for fingernail or transit marks.',
+        paintPanelKey: 'rl_door',
+        framingTip:
+            'Inspect lower rocker cladding and door-handle recess for fingernail or transit marks.',
       ),
       const PanelCaptureRecord(
         panelKey: 'left_quarter',
         panelGroup: 'Left Side',
         title: 'Left Rear Quarter Panel',
-        framingTip: 'Capture C-pillar seam, fuel/charge flap flushness, and tail-lamp transition.',
+        paintPanelKey: 'left_quarter',
+        framingTip:
+            'Capture C-pillar seam, fuel/charge flap flushness, and tail-lamp transition.',
       ),
       // Rear (4)
       const PanelCaptureRecord(
         panelKey: 'rear_bumper',
         panelGroup: 'Rear',
         title: 'Rear Bumper & Diffuser',
-        framingTip: 'Inspect loading lip, parking sensors, reflectors, and diffuser tabs.',
+        framingTip:
+            'Inspect loading lip, parking sensors, reflectors, and diffuser tabs.',
       ),
       const PanelCaptureRecord(
         panelKey: 'tailgate_boot',
         panelGroup: 'Rear',
         title: 'Tailgate / Boot Lid',
-        framingTip: 'Check badge alignment, rear camera lens, and left/right shut-line symmetry.',
+        paintPanelKey: 'boot',
+        framingTip:
+            'Check badge alignment, rear camera lens, and left/right shut-line symmetry.',
       ),
       const PanelCaptureRecord(
         panelKey: 'rear_glass',
         panelGroup: 'Rear',
         title: 'Rear Windshield & Spoiler',
-        framingTip: 'Verify defogger lines, high-mount stop lamp, and spoiler edge paint.',
+        framingTip:
+            'Verify defogger lines, high-mount stop lamp, and spoiler edge paint.',
       ),
       const PanelCaptureRecord(
         panelKey: 'taillamps',
         panelGroup: 'Rear',
         title: 'Tail Lamps & Light Bar',
-        framingTip: 'Check for moisture ingress, lens crazing, and flush body alignment.',
+        framingTip:
+            'Check for moisture ingress, lens crazing, and flush body alignment.',
       ),
       // Right Side (4)
       const PanelCaptureRecord(
         panelKey: 'fr_fender',
         panelGroup: 'Right Side',
         title: 'Front-Right Fender & Wheel Arch',
-        framingTip: 'Frame fender-to-bonnet seam and inspect alloy rim lip for curb rash.',
+        paintPanelKey: 'fr_fender',
+        framingTip:
+            'Frame fender-to-bonnet seam and inspect alloy rim lip for curb rash.',
       ),
       const PanelCaptureRecord(
         panelKey: 'fr_door',
         panelGroup: 'Right Side',
         title: 'Front-Right Door & ORVM',
-        framingTip: 'Capture 45-degree reflection sweep across the beltline crease.',
+        paintPanelKey: 'fr_door',
+        framingTip:
+            'Capture 45-degree reflection sweep across the beltline crease.',
       ),
       const PanelCaptureRecord(
         panelKey: 'rr_door',
         panelGroup: 'Right Side',
         title: 'Rear-Right Door & Rocker Sill',
-        framingTip: 'Check lower sill edges and B-pillar gloss trim for swirl marks.',
+        paintPanelKey: 'rr_door',
+        framingTip:
+            'Check lower sill edges and B-pillar gloss trim for swirl marks.',
       ),
       const PanelCaptureRecord(
         panelKey: 'right_quarter',
         panelGroup: 'Right Side',
         title: 'Right Rear Quarter Panel',
-        framingTip: 'Check quarter-to-bumper corner fit and wheel arch liner fasteners.',
+        paintPanelKey: 'right_quarter',
+        framingTip:
+            'Check quarter-to-bumper corner fit and wheel arch liner fasteners.',
       ),
       // Roof & Interior (3)
       const PanelCaptureRecord(
         panelKey: 'roof_sunroof',
         panelGroup: 'Roof & Interior',
         title: 'Roof Panel & Sunroof Glass',
-        framingTip: 'Capture elevated corner angle to spot hail dimples, rail alignment, and seal sit.',
+        paintPanelKey: 'roof',
+        framingTip:
+            'Capture elevated corner angle to spot hail dimples, rail alignment, and seal sit.',
       ),
       const PanelCaptureRecord(
         panelKey: 'cabin_front',
         panelGroup: 'Roof & Interior',
         title: 'Front Cockpit, Dash & Infotainment',
-        framingTip: 'Capture steering trim, cluster screen, and center console for scuffs.',
+        framingTip:
+            'Capture steering trim, cluster screen, and center console for scuffs.',
       ),
       const PanelCaptureRecord(
         panelKey: 'cabin_rear_boot',
         panelGroup: 'Roof & Interior',
         title: 'Rear Seats, Headliner & Boot Bay',
-        framingTip: 'Verify upholstery stitching, spare kit/inflator, and parcel tray fitment.',
+        framingTip:
+            'Verify upholstery stitching, spare kit/inflator, and parcel tray fitment.',
       ),
-      // Powertrain / Underbody (3 — adapts to EV vs ICE/AMT)
+      // Powertrain / Underbody (3)
       PanelCaptureRecord(
         panelKey: 'powertrain_bay',
         panelGroup: 'Powertrain & Underbody',
-        title: isEv ? 'Frunk, Inverter & HV Orange Cabling' : 'Engine Bay, Fluids & Belt Routing',
+        title: isEv
+            ? 'Frunk, Inverter & HV Orange Cabling'
+            : 'Engine Bay, Fluids & Belt Routing',
         framingTip: isEv
             ? 'Check orange HV loom clips, coolant reservoir level, and 12V auxiliary terminals.'
             : 'Verify coolant/brake fluid levels, hose clamps, and dry valve-cover seams.',

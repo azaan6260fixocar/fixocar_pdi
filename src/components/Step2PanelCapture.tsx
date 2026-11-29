@@ -2,31 +2,66 @@ import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Camera,
   Check,
+  ChevronDown,
+  ChevronUp,
   Code2,
   Copy,
   Download,
+  Gauge,
+  MapPin,
+  Video,
+  Wrench,
   X,
+  Zap,
 } from 'lucide-react';
 import {
+  CheckStatus,
   DefectSeverity,
   DefectType,
+  ExteriorSideId,
+  ExteriorSidePhoto,
+  FluidLevelStatus,
+  InspectionSegmentId,
+  InspectionSegmentsState,
+  OrvmDirections,
   PanelPhotoCapture,
   PanelVideoCapture,
   Step1IntakeState,
   Step2PanelsState,
+  Step3MetersState,
 } from '../types/pdi';
 import {
+  getGroupLabel,
   getPanelLabel,
   getPanelStatus,
+  PANEL_GROUPS,
   TWENTY_TWO_PANELS,
 } from '../data/panelsConfig';
-import { PanelChecklistSidebar } from './PanelChecklistSidebar';
+import {
+  ELECTRICAL_CHECK_ITEMS,
+  EXTERIOR_SIDES,
+  FLUID_CHECK_ITEMS,
+  isElectricalFlagged,
+  isFluidFlagged,
+  MECHANICAL_CHECK_ITEMS,
+  PANEL_TO_PAINT_ID,
+} from '../data/segmentsConfig';
+import { analyzePaintPanel } from '../data/metersConfig';
+import { PanelStatusBadge } from './PanelChecklistSidebar';
 import { PanelDetailCapture } from './PanelDetailCapture';
+import {
+  ElectricalsSegmentView,
+  FourSideOverviewCard,
+  MechanicalSegmentView,
+} from './InspectionSegmentsPanels';
 
 interface Step2PanelCaptureProps {
   intakeState: Step1IntakeState;
   panelsState: Step2PanelsState;
+  metersState: Step3MetersState;
+  segmentsState: InspectionSegmentsState;
   onBackToStep1: () => void;
   onProceedToStep3: () => void;
   onAddPhoto: (panelId: string, photo: PanelPhotoCapture) => void;
@@ -47,11 +82,28 @@ interface Step2PanelCaptureProps {
     }
   ) => void;
   onDeletePin: (panelId: string, pinId: string) => void;
+  onUpdatePaint: (panelId: string, zone: 'top' | 'mid' | 'low', value: string) => void;
+  onCaptureSidePhoto: (side: ExteriorSideId, photo: ExteriorSidePhoto) => void;
+  onRemoveSidePhoto: (side: ExteriorSideId) => void;
+  onToggleColourMismatch: (side: ExteriorSideId) => void;
+  onUpdateMismatchNote: (side: ExteriorSideId, note: string) => void;
+  onUpdateElectricalStatus: (id: string, status: CheckStatus) => void;
+  onUpdateElectricalNote: (id: string, note: string) => void;
+  onToggleOrvmDirection: (id: string, axis: keyof OrvmDirections) => void;
+  onMarkAllElectricalPendingOk: () => void;
+  onUpdateFluidLevel: (id: string, level: FluidLevelStatus) => void;
+  onToggleFluidLeak: (id: string) => void;
+  onUpdateFluidNote: (id: string, note: string) => void;
+  onUpdateMechanicalStatus: (id: string, status: CheckStatus) => void;
+  onSelectMechanicalTag: (id: string, tag: string) => void;
+  onUpdateMechanicalNote: (id: string, note: string) => void;
 }
 
 export function Step2PanelCapture({
   intakeState,
   panelsState,
+  metersState,
+  segmentsState,
   onBackToStep1,
   onProceedToStep3,
   onAddPhoto,
@@ -61,26 +113,28 @@ export function Step2PanelCapture({
   onToggleMarkClean,
   onSavePin,
   onDeletePin,
+  onUpdatePaint,
+  onCaptureSidePhoto,
+  onRemoveSidePhoto,
+  onToggleColourMismatch,
+  onUpdateMismatchNote,
+  onUpdateElectricalStatus,
+  onUpdateElectricalNote,
+  onToggleOrvmDirection,
+  onMarkAllElectricalPendingOk,
+  onUpdateFluidLevel,
+  onToggleFluidLeak,
+  onUpdateFluidNote,
+  onUpdateMechanicalStatus,
+  onSelectMechanicalTag,
+  onUpdateMechanicalNote,
 }: Step2PanelCaptureProps) {
-  const [selectedPanelId, setSelectedPanelId] = useState<string>(
-    TWENTY_TWO_PANELS[0].id
-  );
-  const [mobileView, setMobileView] = useState<'list' | 'detail'>('list');
+  const [activeSegment, setActiveSegment] =
+    useState<InspectionSegmentId>('paint_panels');
+  // Inline accordion: clicking a panel expands it RIGHT THERE IN PLACE (no scrolling up!)
+  const [expandedPanelId, setExpandedPanelId] = useState<string | null>(null);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
-
-  const selectedIndex = TWENTY_TWO_PANELS.findIndex(
-    (p) => p.id === selectedPanelId
-  );
-  const activePanel =
-    TWENTY_TWO_PANELS[selectedIndex >= 0 ? selectedIndex : 0];
-  const activeRecord = panelsState[activePanel.id] ?? {
-    panelId: activePanel.id,
-    markedClean: false,
-    photos: [],
-    videos: [],
-    imperfections: [],
-  };
 
   const summary = useMemo(() => {
     let clean = 0;
@@ -99,6 +153,32 @@ export function Step2PanelCapture({
       totalPins += rec?.imperfections.length ?? 0;
     }
 
+    const colourMismatches = EXTERIOR_SIDES.filter(
+      (s) => segmentsState.sides[s.id]?.hasColourMismatch
+    ).length;
+
+    const electricalChecked = ELECTRICAL_CHECK_ITEMS.filter(
+      (i) => segmentsState.electricals[i.id]?.status !== 'Pending'
+    ).length;
+    const electricalIssues = ELECTRICAL_CHECK_ITEMS.filter((i) =>
+      isElectricalFlagged(segmentsState.electricals[i.id])
+    ).length;
+
+    const mechChecked =
+      FLUID_CHECK_ITEMS.filter(
+        (f) => segmentsState.fluids[f.id]?.level !== 'Pending'
+      ).length +
+      MECHANICAL_CHECK_ITEMS.filter(
+        (m) => segmentsState.mechanical[m.id]?.status !== 'Pending'
+      ).length;
+    const mechIssues =
+      FLUID_CHECK_ITEMS.filter((f) =>
+        isFluidFlagged(segmentsState.fluids[f.id])
+      ).length +
+      MECHANICAL_CHECK_ITEMS.filter(
+        (m) => segmentsState.mechanical[m.id]?.status === 'Issue'
+      ).length;
+
     return {
       inspected: clean + flagged,
       clean,
@@ -106,8 +186,14 @@ export function Step2PanelCapture({
       totalPhotos,
       totalVideos,
       totalPins,
+      colourMismatches,
+      electricalChecked,
+      electricalIssues,
+      mechChecked,
+      mechTotal: FLUID_CHECK_ITEMS.length + MECHANICAL_CHECK_ITEMS.length,
+      mechIssues,
     };
-  }, [panelsState]);
+  }, [panelsState, segmentsState]);
 
   const mlExportPayload = useMemo(() => {
     const annotations = TWENTY_TWO_PANELS.flatMap((panel) => {
@@ -133,7 +219,7 @@ export function Step2PanelCapture({
     });
 
     return {
-      schema_version: 'pdi_annotations_v1',
+      schema_version: 'pdi_annotations_v2',
       coordinate_space: 'normalized_0_to_1',
       vehicle: {
         vin: intakeState.vehicle.vinNumber,
@@ -144,35 +230,20 @@ export function Step2PanelCapture({
         odometer_km: Number(intakeState.vehicle.odometerKm) || 0,
         baseline_12v_resting_v: Number(intakeState.baselineVoltageV) || null,
       },
-      summary: {
-        panels_total: TWENTY_TWO_PANELS.length,
-        panels_clean: summary.clean,
-        panels_flagged: summary.flagged,
-        total_imperfections: annotations.length,
-      },
+      exterior_four_sides: EXTERIOR_SIDES.map((s) => ({
+        side: s.id,
+        photo_local_path: segmentsState.sides[s.id]?.photo?.localPath ?? null,
+        colour_mismatch: Boolean(segmentsState.sides[s.id]?.hasColourMismatch),
+        mismatch_note: segmentsState.sides[s.id]?.mismatchNote ?? '',
+      })),
       annotations,
     };
-  }, [panelsState, intakeState, summary]);
+  }, [panelsState, intakeState, segmentsState]);
 
   const mlExportJsonString = useMemo(
     () => JSON.stringify(mlExportPayload, null, 2),
     [mlExportPayload]
   );
-
-  const handleSelectPanel = (panelId: string) => {
-    setSelectedPanelId(panelId);
-    setMobileView('detail');
-    if (window.innerWidth < 1024) {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
-
-  const handleStepPanel = (direction: -1 | 1) => {
-    const nextIdx = selectedIndex + direction;
-    if (nextIdx >= 0 && nextIdx < TWENTY_TWO_PANELS.length) {
-      setSelectedPanelId(TWENTY_TWO_PANELS[nextIdx].id);
-    }
-  };
 
   const handleCopyJson = async () => {
     try {
@@ -180,7 +251,7 @@ export function Step2PanelCapture({
       setCopiedJson(true);
       window.setTimeout(() => setCopiedJson(false), 2000);
     } catch {
-      // Fallback ignored if clipboard is unavailable
+      // Ignore clipboard failure
     }
   };
 
@@ -197,8 +268,12 @@ export function Step2PanelCapture({
     URL.revokeObjectURL(url);
   };
 
+  const togglePanelInline = (panelId: string) => {
+    setExpandedPanelId((prev) => (prev === panelId ? null : panelId));
+  };
+
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-12">
+    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-14">
       {/* Step 2 Header & Vehicle Context Bar */}
       <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-slate-200">
         <div className="min-w-0">
@@ -219,35 +294,43 @@ export function Step2PanelCapture({
           </div>
 
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 mt-1 text-balance">
-            Panel Capture &amp; Imperfection Tagging
+            Inspection Segments: Paint &amp; Panels, Electricals, Mechanical
           </h1>
 
-          {/* Unboxed summary telemetry line */}
           <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono tabular-nums text-slate-600">
             <span>
               <strong className="font-semibold text-slate-900">
                 {summary.inspected}/22
               </strong>{' '}
-              panels inspected
-            </span>
-            <span aria-hidden="true" className="text-slate-300">
-              ·
-            </span>
-            <span className="text-emerald-700 font-medium">
-              {summary.clean} Clean
-            </span>
-            <span aria-hidden="true" className="text-slate-300">
-              ·
-            </span>
-            <span className="text-red-700 font-medium">
-              {summary.flagged} Flagged
+              panels
             </span>
             <span aria-hidden="true" className="text-slate-300">
               ·
             </span>
             <span>
-              {summary.totalPhotos} photos · {summary.totalVideos} videos ·{' '}
-              {summary.totalPins} pins
+              <strong className="font-semibold text-slate-900">
+                {summary.electricalChecked}/{ELECTRICAL_CHECK_ITEMS.length}
+              </strong>{' '}
+              electricals
+            </span>
+            <span aria-hidden="true" className="text-slate-300">
+              ·
+            </span>
+            <span>
+              <strong className="font-semibold text-slate-900">
+                {summary.mechChecked}/{summary.mechTotal}
+              </strong>{' '}
+              mechanical &amp; fluids
+            </span>
+            <span aria-hidden="true" className="text-slate-300">
+              ·
+            </span>
+            <span className="text-red-700 font-medium">
+              {summary.totalPins +
+                summary.colourMismatches +
+                summary.electricalIssues +
+                summary.mechIssues}{' '}
+              flagged items
             </span>
           </div>
         </div>
@@ -282,63 +365,359 @@ export function Step2PanelCapture({
         </div>
       </div>
 
-      {/* Mobile View Switcher (Back to 22-Panel Checklist when in Detail View) */}
-      <div className="lg:hidden mt-4">
-        {mobileView === 'detail' ? (
-          <button
-            type="button"
-            onClick={() => setMobileView('list')}
-            className="min-h-[44px] w-full px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-800 flex items-center justify-between gap-2 cursor-pointer"
-          >
-            <span className="inline-flex items-center gap-2">
-              <ArrowLeft className="w-4 h-4 text-blue-700" aria-hidden="true" />
-              <span>Back to 22-Panel Checklist</span>
-            </span>
-            <span className="text-xs font-mono tabular-nums text-slate-500">
-              {summary.inspected}/22
-            </span>
-          </button>
-        ) : null}
-      </div>
-
-      {/* Main 2-Column Responsive Workspace */}
-      <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div
-          className={`lg:col-span-5 ${
-            mobileView === 'detail' ? 'hidden lg:block' : 'block'
+      {/* 3-Segment Control Bar */}
+      <div
+        role="tablist"
+        aria-label="Vehicle inspection segments"
+        className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-2 p-1.5 rounded-xl bg-slate-200/75 border border-slate-200"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSegment === 'paint_panels'}
+          onClick={() => setActiveSegment('paint_panels')}
+          className={`min-h-[48px] px-4 py-2.5 rounded-lg text-left transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+            activeSegment === 'paint_panels'
+              ? 'bg-white text-slate-900 shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <PanelChecklistSidebar
-            powertrain={intakeState.vehicle.powertrain}
-            panelsState={panelsState}
-            selectedPanelId={activePanel.id}
-            onSelectPanel={handleSelectPanel}
-          />
-        </div>
+          <span className="inline-flex items-center gap-2 text-sm font-semibold whitespace-nowrap">
+            <Camera className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
+            <span>1. Paint &amp; All Panels</span>
+          </span>
+          <span className="text-xs font-mono tabular-nums text-slate-500 whitespace-nowrap">
+            {summary.inspected}/22
+          </span>
+        </button>
 
-        <div
-          className={`lg:col-span-7 ${
-            mobileView === 'list' ? 'hidden lg:block' : 'block'
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSegment === 'electricals'}
+          onClick={() => setActiveSegment('electricals')}
+          className={`min-h-[48px] px-4 py-2.5 rounded-lg text-left transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+            activeSegment === 'electricals'
+              ? 'bg-white text-slate-900 shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <PanelDetailCapture
-            panel={activePanel}
-            record={activeRecord}
-            powertrain={intakeState.vehicle.powertrain}
-            hasPrev={selectedIndex > 0}
-            hasNext={selectedIndex < TWENTY_TWO_PANELS.length - 1}
-            onPrevPanel={() => handleStepPanel(-1)}
-            onNextPanel={() => handleStepPanel(1)}
-            onAddPhoto={onAddPhoto}
-            onDeletePhoto={onDeletePhoto}
-            onAddVideo={onAddVideo}
-            onDeleteVideo={onDeleteVideo}
-            onToggleMarkClean={onToggleMarkClean}
-            onSavePin={onSavePin}
-            onDeletePin={onDeletePin}
+          <span className="inline-flex items-center gap-2 text-sm font-semibold whitespace-nowrap">
+            <Zap className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
+            <span>2. Outer Electricals</span>
+          </span>
+          <span className="text-xs font-mono tabular-nums text-slate-500 whitespace-nowrap">
+            {summary.electricalChecked}/{ELECTRICAL_CHECK_ITEMS.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSegment === 'mechanical'}
+          onClick={() => setActiveSegment('mechanical')}
+          className={`min-h-[48px] px-4 py-2.5 rounded-lg text-left transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+            activeSegment === 'mechanical'
+              ? 'bg-white text-slate-900 shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <span className="inline-flex items-center gap-2 text-sm font-semibold whitespace-nowrap">
+            <Wrench className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
+            <span>3. Mechanical &amp; Fluids</span>
+          </span>
+          <span className="text-xs font-mono tabular-nums text-slate-500 whitespace-nowrap">
+            {summary.mechChecked}/{summary.mechTotal}
+          </span>
+        </button>
+      </div>
+
+      {/* SEGMENT 1: 4-SIDE PHOTOS & COLOUR MISMATCH + INLINE EXPAND-IN-PLACE PANELS */}
+      {activeSegment === 'paint_panels' && (
+        <div className="mt-6 space-y-6">
+          <FourSideOverviewCard
+            sides={segmentsState.sides}
+            onCaptureSidePhoto={onCaptureSidePhoto}
+            onRemoveSidePhoto={onRemoveSidePhoto}
+            onToggleColourMismatch={onToggleColourMismatch}
+            onUpdateMismatchNote={onUpdateMismatchNote}
+          />
+
+          <section aria-labelledby="inline-panels-heading" className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2
+                  id="inline-panels-heading"
+                  className="text-base sm:text-lg font-bold tracking-tight text-slate-900"
+                >
+                  All 22 Panels — Tap Any Panel to Inspect Right Here
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-600">
+                  Clicking any panel expands its camera capture, tap-to-mark defect annotator, and paint micron gauge directly in place without scrolling back up.
+                </p>
+              </div>
+              {expandedPanelId && (
+                <button
+                  type="button"
+                  onClick={() => setExpandedPanelId(null)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer"
+                >
+                  Collapse Open Panel
+                </button>
+              )}
+            </div>
+
+            {PANEL_GROUPS.map((group) => {
+              const groupPanels = TWENTY_TWO_PANELS.filter(
+                (p) => p.group === group.id
+              );
+              const groupLabel = getGroupLabel(
+                group,
+                intakeState.vehicle.powertrain
+              );
+              const groupDone = groupPanels.filter(
+                (p) => getPanelStatus(panelsState[p.id]) !== 'Pending'
+              ).length;
+
+              return (
+                <div
+                  key={group.id}
+                  className="bg-white rounded-2xl border border-slate-200 overflow-hidden"
+                >
+                  <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-slate-900">
+                      {groupLabel}
+                    </h3>
+                    <span className="text-xs font-mono tabular-nums text-slate-500">
+                      {groupDone}/{groupPanels.length} inspected
+                    </span>
+                  </div>
+
+                  <div className="divide-y divide-slate-200">
+                    {groupPanels.map((panel) => {
+                      const panelIdx = TWENTY_TWO_PANELS.findIndex(
+                        (p) => p.id === panel.id
+                      );
+                      const rec = panelsState[panel.id] ?? {
+                        panelId: panel.id,
+                        markedClean: false,
+                        photos: [],
+                        videos: [],
+                        imperfections: [],
+                      };
+                      const status = getPanelStatus(rec);
+                      const label = getPanelLabel(
+                        panel,
+                        intakeState.vehicle.powertrain
+                      );
+                      const isExpanded = expandedPanelId === panel.id;
+                      const paintId = PANEL_TO_PAINT_ID[panel.id];
+                      const paintReading = paintId
+                        ? metersState.paint[paintId]
+                        : undefined;
+                      const paintAnalysis = paintId
+                        ? analyzePaintPanel(paintReading)
+                        : null;
+
+                      return (
+                        <div key={panel.id}>
+                          {/* Clickable Panel Accordion Header */}
+                          <button
+                            type="button"
+                            onClick={() => togglePanelInline(panel.id)}
+                            aria-expanded={isExpanded}
+                            className={`w-full min-h-[60px] px-4 sm:px-5 py-3.5 text-left flex flex-wrap items-center justify-between gap-3 transition-colors cursor-pointer ${
+                              isExpanded
+                                ? 'bg-blue-50/70'
+                                : 'hover:bg-slate-50/90'
+                            }`}
+                          >
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
+                              <span className="font-mono text-xs font-semibold tabular-nums text-slate-400 w-6 shrink-0">
+                                {String(panel.order).padStart(2, '0')}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="text-sm font-semibold text-slate-900">
+                                  {label}
+                                </div>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono tabular-nums text-slate-500">
+                                  <span className="inline-flex items-center gap-1">
+                                    <Camera className="w-3 h-3" aria-hidden="true" />
+                                    {rec.photos.length}
+                                  </span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <Video className="w-3 h-3" aria-hidden="true" />
+                                    {rec.videos.length}
+                                  </span>
+                                  <span
+                                    className={`inline-flex items-center gap-1 ${
+                                      rec.imperfections.length > 0
+                                        ? 'text-red-700 font-semibold'
+                                        : ''
+                                    }`}
+                                  >
+                                    <MapPin className="w-3 h-3" aria-hidden="true" />
+                                    {rec.imperfections.length} pins
+                                  </span>
+                                  {paintAnalysis && paintAnalysis.mean !== null && (
+                                    <span
+                                      className={`inline-flex items-center gap-1 ${
+                                        paintAnalysis.status ===
+                                        'Repaint / Filler Alert'
+                                          ? 'text-red-700 font-semibold'
+                                          : paintAnalysis.status === 'Factory'
+                                            ? 'text-emerald-700 font-medium'
+                                            : 'text-amber-700 font-medium'
+                                      }`}
+                                    >
+                                      <Gauge className="w-3 h-3" aria-hidden="true" />
+                                      {paintAnalysis.mean} µm ({paintAnalysis.status})
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2.5 shrink-0">
+                              <PanelStatusBadge status={status} />
+                              {isExpanded ? (
+                                <ChevronUp
+                                  className="w-4 h-4 text-blue-700"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <ChevronDown
+                                  className="w-4 h-4 text-slate-400"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </div>
+                          </button>
+
+                          {/* Inline Expanded Workspace — Opens RIGHT HERE! */}
+                          {isExpanded && (
+                            <div className="p-4 sm:p-5 bg-slate-50/70 border-t border-slate-200 space-y-4">
+                              {/* Inline Paint Thickness Gauge for Metal Panels (Synced with Step 3) */}
+                              {paintId && (
+                                <div className="rounded-xl bg-white border border-slate-200 p-4">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                    <div className="text-xs font-semibold text-slate-900 inline-flex items-center gap-1.5">
+                                      <Gauge
+                                        className="w-4 h-4 text-blue-700"
+                                        aria-hidden="true"
+                                      />
+                                      <span>
+                                        Inline Paint Thickness Gauge (µm) — Synced with Step 3
+                                      </span>
+                                    </div>
+                                    <span
+                                      className={`text-xs font-mono font-semibold tabular-nums ${
+                                        paintAnalysis?.status ===
+                                        'Repaint / Filler Alert'
+                                          ? 'text-red-700'
+                                          : paintAnalysis?.status === 'Factory'
+                                            ? 'text-emerald-700'
+                                            : paintAnalysis?.status === 'Pending'
+                                              ? 'text-slate-400'
+                                              : 'text-amber-700'
+                                      }`}
+                                    >
+                                      {paintAnalysis?.mean !== null && paintAnalysis
+                                        ? `Mean ${paintAnalysis.mean} µm · ${paintAnalysis.status}`
+                                        : 'Factory ~80–150 µm'}
+                                    </span>
+                                  </div>
+                                  <div className="grid grid-cols-3 gap-3">
+                                    {(['top', 'mid', 'low'] as const).map((zone) => (
+                                      <label key={zone} className="block">
+                                        <span className="block text-[11px] font-medium text-slate-600 capitalize mb-1">
+                                          {zone} (µm)
+                                        </span>
+                                        <input
+                                          type="number"
+                                          inputMode="decimal"
+                                          value={paintReading?.[zone] ?? ''}
+                                          onChange={(e) =>
+                                            onUpdatePaint(paintId, zone, e.target.value)
+                                          }
+                                          placeholder="115"
+                                          className="w-full min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-sm tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/25 focus:border-blue-600"
+                                        />
+                                      </label>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+
+                              <PanelDetailCapture
+                                panel={panel}
+                                record={rec}
+                                powertrain={intakeState.vehicle.powertrain}
+                                hasPrev={panelIdx > 0}
+                                hasNext={panelIdx < TWENTY_TWO_PANELS.length - 1}
+                                onPrevPanel={() => {
+                                  if (panelIdx > 0) {
+                                    setExpandedPanelId(
+                                      TWENTY_TWO_PANELS[panelIdx - 1].id
+                                    );
+                                  }
+                                }}
+                                onNextPanel={() => {
+                                  if (panelIdx < TWENTY_TWO_PANELS.length - 1) {
+                                    setExpandedPanelId(
+                                      TWENTY_TWO_PANELS[panelIdx + 1].id
+                                    );
+                                  }
+                                }}
+                                onAddPhoto={onAddPhoto}
+                                onDeletePhoto={onDeletePhoto}
+                                onAddVideo={onAddVideo}
+                                onDeleteVideo={onDeleteVideo}
+                                onToggleMarkClean={onToggleMarkClean}
+                                onSavePin={onSavePin}
+                                onDeletePin={onDeletePin}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+        </div>
+      )}
+
+      {/* SEGMENT 2: OUTER ELECTRICALS, CABIN CONTROLS & BODY OPENERS */}
+      {activeSegment === 'electricals' && (
+        <div className="mt-6">
+          <ElectricalsSegmentView
+            electricals={segmentsState.electricals}
+            onUpdateStatus={onUpdateElectricalStatus}
+            onUpdateNote={onUpdateElectricalNote}
+            onToggleDirection={onToggleOrvmDirection}
+            onMarkAllPendingOk={onMarkAllElectricalPendingOk}
           />
         </div>
-      </div>
+      )}
+
+      {/* SEGMENT 3: MECHANICAL, FLUID LEVELS, LEAKS, ENGINE, CLUTCH & BRAKES */}
+      {activeSegment === 'mechanical' && (
+        <div className="mt-6">
+          <MechanicalSegmentView
+            fluids={segmentsState.fluids}
+            mechanical={segmentsState.mechanical}
+            onUpdateFluidLevel={onUpdateFluidLevel}
+            onToggleFluidLeak={onToggleFluidLeak}
+            onUpdateFluidNote={onUpdateFluidNote}
+            onUpdateMechanicalStatus={onUpdateMechanicalStatus}
+            onSelectMechanicalTag={onSelectMechanicalTag}
+            onUpdateMechanicalNote={onUpdateMechanicalNote}
+          />
+        </div>
+      )}
 
       {/* ML Training Normalized Coordinates Export Modal */}
       {exportModalOpen && (
@@ -362,7 +741,7 @@ export function Step2PanelCapture({
                   Normalized Imperfection Annotations (ML Export)
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  All pins use resolution-independent normalized coordinates (nx, ny from 0.0 to 1.0).
+                  Includes 4-side exterior photos, colour mismatch flags, and normalized coordinates (nx, ny from 0.0 to 1.0).
                 </p>
               </div>
               <button

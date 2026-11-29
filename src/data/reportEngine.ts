@@ -1,10 +1,19 @@
 import {
   ImperfectionPin,
+  InspectionSegmentsState,
   Step1IntakeState,
   Step2PanelsState,
   Step3MetersState,
   Step4RoadTrialState,
 } from '../types/pdi';
+import {
+  ELECTRICAL_CHECK_ITEMS,
+  EXTERIOR_SIDES,
+  FLUID_CHECK_ITEMS,
+  isElectricalFlagged,
+  isFluidFlagged,
+  MECHANICAL_CHECK_ITEMS,
+} from './segmentsConfig';
 import {
   getPanelLabel,
   getPanelStatus,
@@ -33,7 +42,14 @@ export type PdiVerdictLabel =
 
 export interface ScoreDeduction {
   id: string;
-  category: 'Panels' | 'Paint' | 'Tyres' | 'Battery & OBD' | 'Road Trial';
+  category:
+    | 'Panels'
+    | 'Electricals'
+    | 'Mechanical & Fluids'
+    | 'Paint'
+    | 'Tyres'
+    | 'Battery & OBD'
+    | 'Road Trial';
   points: number;
   isMajorTrigger: boolean;
   summary: string;
@@ -53,6 +69,10 @@ export interface ReportEvaluation {
     totalPanelPhotos: number;
     totalPanelVideos: number;
     totalDefectPins: number;
+    colourMismatches: number;
+    electricalIssues: number;
+    fluidIssues: number;
+    mechanicalIssues: number;
     paintLogged: number;
     paintAlerts: number;
     paintThickOrThin: number;
@@ -69,7 +89,8 @@ export function evaluateFinalPdiReport(
   intake: Step1IntakeState,
   panels: Step2PanelsState,
   meters: Step3MetersState,
-  roadTrial: Step4RoadTrialState
+  roadTrial: Step4RoadTrialState,
+  segments?: InspectionSegmentsState
 ): ReportEvaluation {
   const deductions: ScoreDeduction[] = [];
 
@@ -103,6 +124,85 @@ export function evaluateFinalPdiReport(
         isMajorTrigger: pin.severity === 'Major',
         summary: `${panelLabel}: ${pin.defectType} (${pin.severity})`,
       });
+    }
+  }
+
+  // 1B. 4-Side Colour Mismatch, Outer Electricals, Fluids & Mechanical
+  let colourMismatches = 0;
+  let electricalIssues = 0;
+  let fluidIssues = 0;
+  let mechanicalIssues = 0;
+
+  if (segments) {
+    for (const side of EXTERIOR_SIDES) {
+      const rec = segments.sides[side.id];
+      if (rec?.hasColourMismatch) {
+        colourMismatches += 1;
+        deductions.push({
+          id: `ded-mismatch-${side.id}`,
+          category: 'Panels',
+          points: 8,
+          isMajorTrigger: false,
+          summary: `Colour mismatch on ${side.label}${rec.mismatchNote ? `: ${rec.mismatchNote}` : ''}`,
+        });
+      }
+    }
+
+    for (const item of ELECTRICAL_CHECK_ITEMS) {
+      const rec = segments.electricals[item.id];
+      if (isElectricalFlagged(rec)) {
+        electricalIssues += 1;
+        deductions.push({
+          id: `ded-elec-${item.id}`,
+          category: 'Electricals',
+          points: 4,
+          isMajorTrigger: false,
+          summary: `${item.label}${rec?.note ? ` — ${rec.note}` : ''}`,
+        });
+      }
+    }
+
+    for (const fluid of FLUID_CHECK_ITEMS) {
+      const rec = segments.fluids[fluid.id];
+      if (isFluidFlagged(rec) && rec) {
+        fluidIssues += 1;
+        if (rec.leakNoted) {
+          deductions.push({
+            id: `ded-fluid-leak-${fluid.id}`,
+            category: 'Mechanical & Fluids',
+            points: 10,
+            isMajorTrigger: true,
+            summary: `${fluid.label}: Leak noted${rec.note ? ` — ${rec.note}` : ''}`,
+          });
+        }
+        if (rec.level === 'Low' || rec.level === 'Abnormal') {
+          deductions.push({
+            id: `ded-fluid-lvl-${fluid.id}`,
+            category: 'Mechanical & Fluids',
+            points: rec.level === 'Abnormal' ? 6 : 3,
+            isMajorTrigger: false,
+            summary: `${fluid.label}: ${rec.level}${rec.note ? ` — ${rec.note}` : ''}`,
+          });
+        }
+      }
+    }
+
+    for (const mech of MECHANICAL_CHECK_ITEMS) {
+      const rec = segments.mechanical[mech.id];
+      if (rec?.status === 'Issue') {
+        mechanicalIssues += 1;
+        const isMajor =
+          mech.id === 'brakes_condition' ||
+          mech.id === 'fluid_leaks' ||
+          mech.id === 'engine_missing';
+        deductions.push({
+          id: `ded-mech-${mech.id}`,
+          category: 'Mechanical & Fluids',
+          points: isMajor ? 10 : 6,
+          isMajorTrigger: isMajor,
+          summary: `${mech.label}${rec.conditionTag ? ` [${rec.conditionTag}]` : ''}${rec.note ? ` — ${rec.note}` : ''}`,
+        });
+      }
     }
   }
 
@@ -307,6 +407,10 @@ export function evaluateFinalPdiReport(
       totalPanelPhotos,
       totalPanelVideos,
       totalDefectPins,
+      colourMismatches,
+      electricalIssues,
+      fluidIssues,
+      mechanicalIssues,
       paintLogged,
       paintAlerts,
       paintThickOrThin,
@@ -326,7 +430,8 @@ export function buildWhatsAppSummaryText(
   meters: Step3MetersState,
   roadTrial: Step4RoadTrialState,
   evaluation: ReportEvaluation,
-  technician?: TechnicianProfile
+  technician?: TechnicianProfile,
+  segments?: InspectionSegmentsState
 ): string {
   const { vehicle } = intake;
   const lines: string[] = [
@@ -341,10 +446,22 @@ export function buildWhatsAppSummaryText(
     `Customer: ${vehicle.customerName} (${vehicle.whatsappNumber})`,
     `Location: ${vehicle.inspectionLocation}`,
     ``,
-    `*2. EXTERIOR & 22-PANEL CAPTURE*`,
+    `*2. EXTERIOR 4-SIDE, PAINT & 22-PANEL CAPTURE*`,
+    `4-Side Colour Mismatch Flags: ${evaluation.counts.colourMismatches}`,
     `Status: ${evaluation.counts.panelsClean} Clean · ${evaluation.counts.panelsFlagged} Flagged · ${evaluation.counts.panelsPending} Pending`,
     `Media: ${evaluation.counts.totalPanelPhotos} photos · ${evaluation.counts.totalPanelVideos} clips · ${evaluation.counts.totalDefectPins} tagged defects`,
   ];
+
+  if (segments) {
+    for (const side of EXTERIOR_SIDES) {
+      const s = segments.sides[side.id];
+      if (s?.hasColourMismatch) {
+        lines.push(
+          `• Colour Mismatch (${side.label})${s.mismatchNote ? `: ${s.mismatchNote}` : ''}`
+        );
+      }
+    }
+  }
 
   // Append flagged panel defects
   for (const panel of TWENTY_TWO_PANELS) {
@@ -356,6 +473,40 @@ export function buildWhatsAppSummaryText(
       lines.push(
         `• ${label} [Pin #${pin.pinNumber}]: ${pin.defectType} (${pin.severity})${notePart}`
       );
+    }
+  }
+
+  if (segments) {
+    lines.push(``);
+    lines.push(`*2B. OUTER ELECTRICALS & CONTROLS*`);
+    lines.push(`Issues Flagged: ${evaluation.counts.electricalIssues}`);
+    for (const item of ELECTRICAL_CHECK_ITEMS) {
+      const rec = segments.electricals[item.id];
+      if (isElectricalFlagged(rec)) {
+        lines.push(`• ${item.label}${rec?.note ? ` — ${rec.note}` : ''}`);
+      }
+    }
+
+    lines.push(``);
+    lines.push(`*2C. MECHANICAL, FLUIDS, LEAKS & BRAKES*`);
+    lines.push(
+      `Fluid / Leak Alerts: ${evaluation.counts.fluidIssues} | Mechanical Issues: ${evaluation.counts.mechanicalIssues}`
+    );
+    for (const fluid of FLUID_CHECK_ITEMS) {
+      const rec = segments.fluids[fluid.id];
+      if (isFluidFlagged(rec) && rec) {
+        lines.push(
+          `• ${fluid.label}: ${rec.level}${rec.leakNoted ? ' [LEAK]' : ''}${rec.note ? ` — ${rec.note}` : ''}`
+        );
+      }
+    }
+    for (const mech of MECHANICAL_CHECK_ITEMS) {
+      const rec = segments.mechanical[mech.id];
+      if (rec?.status === 'Issue') {
+        lines.push(
+          `• ${mech.label}${rec.conditionTag ? ` [${rec.conditionTag}]` : ''}${rec.note ? ` — ${rec.note}` : ''}`
+        );
+      }
     }
   }
 
@@ -440,7 +591,8 @@ export function buildUnifiedMlExportPayload(
   meters: Step3MetersState,
   roadTrial: Step4RoadTrialState,
   evaluation: ReportEvaluation,
-  technician?: TechnicianProfile
+  technician?: TechnicianProfile,
+  segments?: InspectionSegmentsState
 ) {
   const defectAnnotations: Array<{
     panel_id: string;
@@ -552,7 +704,44 @@ export function buildUnifiedMlExportPayload(
         ready: Boolean(intake.tools[t.id]),
       })),
     },
+    exterior_four_sides: segments
+      ? EXTERIOR_SIDES.map((s) => ({
+          side: s.id,
+          photo_local_path: segments.sides[s.id]?.photo?.localPath ?? null,
+          colour_mismatch: Boolean(segments.sides[s.id]?.hasColourMismatch),
+          mismatch_note: segments.sides[s.id]?.mismatchNote ?? '',
+        }))
+      : [],
     panel_defects: defectAnnotations,
+    outer_electricals: segments
+      ? ELECTRICAL_CHECK_ITEMS.map((item) => ({
+          id: item.id,
+          group: item.group,
+          label: item.label,
+          status: segments.electricals[item.id]?.status ?? 'Pending',
+          directions: segments.electricals[item.id]?.directions ?? null,
+          note: segments.electricals[item.id]?.note ?? '',
+        }))
+      : [],
+    mechanical_and_fluids: segments
+      ? {
+          fluids: FLUID_CHECK_ITEMS.map((f) => ({
+            id: f.id,
+            label: f.label,
+            level: segments.fluids[f.id]?.level ?? 'Pending',
+            leak_noted: Boolean(segments.fluids[f.id]?.leakNoted),
+            note: segments.fluids[f.id]?.note ?? '',
+          })),
+          checks: MECHANICAL_CHECK_ITEMS.map((m) => ({
+            id: m.id,
+            group: m.group,
+            label: m.label,
+            status: segments.mechanical[m.id]?.status ?? 'Pending',
+            condition_tag: segments.mechanical[m.id]?.conditionTag ?? '',
+            note: segments.mechanical[m.id]?.note ?? '',
+          })),
+        }
+      : null,
     paint_thickness_um: paintReadings,
     tyre_condition_matrix: tyreReadings,
     battery_and_obd: {

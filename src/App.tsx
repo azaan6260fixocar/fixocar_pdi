@@ -18,12 +18,23 @@ import {
   createSampleStep4State,
 } from './data/roadTrialConfig';
 import {
+  createInitialSegmentsState,
+  createSampleSegmentsState,
+  ELECTRICAL_CHECK_ITEMS,
+} from './data/segmentsConfig';
+import {
   AcousticEvent,
+  CheckStatus,
   DefectSeverity,
   DefectType,
   DrivingPromptId,
+  ExteriorSideId,
+  ExteriorSidePhoto,
+  FluidLevelStatus,
+  InspectionSegmentsState,
   MissingRequirement,
   ObdDtcEntry,
+  OrvmDirections,
   PanelPhotoCapture,
   PanelVideoCapture,
   Step1IntakeState,
@@ -54,9 +65,27 @@ import {
 
 const STEP1_STORAGE_KEY = 'baycheck_pdi_step1_draft_v1';
 const STEP2_STORAGE_KEY = 'baycheck_pdi_step2_panels_v1';
+const STEP2_SEGMENTS_STORAGE_KEY = 'baycheck_pdi_step2_segments_v1';
 const STEP3_STORAGE_KEY = 'baycheck_pdi_step3_meters_v1';
 const STEP4_STORAGE_KEY = 'baycheck_pdi_step4_road_trial_v1';
 const TECH_PROFILE_STORAGE_KEY = 'baycheck_pdi_technician_profile_v1';
+
+function loadSavedSegmentsDraft(): InspectionSegmentsState {
+  const base = createInitialSegmentsState();
+  try {
+    const raw = window.localStorage.getItem(STEP2_SEGMENTS_STORAGE_KEY);
+    if (!raw) return base;
+    const parsed = JSON.parse(raw) as Partial<InspectionSegmentsState>;
+    return {
+      sides: { ...base.sides, ...(parsed.sides ?? {}) },
+      electricals: { ...base.electricals, ...(parsed.electricals ?? {}) },
+      fluids: { ...base.fluids, ...(parsed.fluids ?? {}) },
+      mechanical: { ...base.mechanical, ...(parsed.mechanical ?? {}) },
+    };
+  } catch {
+    return base;
+  }
+}
 
 function loadSavedTechnicianProfile(): TechnicianProfile {
   try {
@@ -206,6 +235,9 @@ export default function App() {
   const [panelsState, setPanelsState] = useState<Step2PanelsState>(() =>
     loadSavedStep2Draft()
   );
+  const [segmentsState, setSegmentsState] = useState<InspectionSegmentsState>(
+    () => loadSavedSegmentsDraft()
+  );
   const [metersState, setMetersState] = useState<Step3MetersState>(() =>
     loadSavedStep3Draft(loadSavedStep1Draft().baselineVoltageV)
   );
@@ -237,6 +269,17 @@ export default function App() {
       // Ignore storage quota limits on large uploaded files
     }
   }, [panelsState]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STEP2_SEGMENTS_STORAGE_KEY,
+        JSON.stringify(segmentsState)
+      );
+    } catch {
+      // Ignore storage quota limits
+    }
+  }, [segmentsState]);
 
   useEffect(() => {
     try {
@@ -496,6 +539,200 @@ export default function App() {
     });
   };
 
+  // Step 2 Segment handlers (4-side photos & colour mismatch, outer electricals, mechanical & fluids)
+  const handleCaptureSidePhoto = (
+    side: ExteriorSideId,
+    photo: ExteriorSidePhoto
+  ) => {
+    setSegmentsState((prev) => ({
+      ...prev,
+      sides: {
+        ...prev.sides,
+        [side]: { ...prev.sides[side], photo },
+      },
+    }));
+  };
+
+  const handleRemoveSidePhoto = (side: ExteriorSideId) => {
+    setSegmentsState((prev) => ({
+      ...prev,
+      sides: {
+        ...prev.sides,
+        [side]: { ...prev.sides[side], photo: null },
+      },
+    }));
+  };
+
+  const handleToggleColourMismatch = (side: ExteriorSideId) => {
+    setSegmentsState((prev) => ({
+      ...prev,
+      sides: {
+        ...prev.sides,
+        [side]: {
+          ...prev.sides[side],
+          hasColourMismatch: !prev.sides[side].hasColourMismatch,
+        },
+      },
+    }));
+  };
+
+  const handleUpdateMismatchNote = (side: ExteriorSideId, note: string) => {
+    setSegmentsState((prev) => ({
+      ...prev,
+      sides: {
+        ...prev.sides,
+        [side]: { ...prev.sides[side], mismatchNote: note },
+      },
+    }));
+  };
+
+  const handleUpdateElectricalStatus = (id: string, status: CheckStatus) => {
+    setSegmentsState((prev) => ({
+      ...prev,
+      electricals: {
+        ...prev.electricals,
+        [id]: { ...prev.electricals[id], status },
+      },
+    }));
+  };
+
+  const handleUpdateElectricalNote = (id: string, note: string) => {
+    setSegmentsState((prev) => ({
+      ...prev,
+      electricals: {
+        ...prev.electricals,
+        [id]: { ...prev.electricals[id], note },
+      },
+    }));
+  };
+
+  const handleToggleOrvmDirection = (
+    id: string,
+    axis: keyof OrvmDirections
+  ) => {
+    setSegmentsState((prev) => {
+      const current = prev.electricals[id];
+      if (!current?.directions) return prev;
+      const nextDirs: OrvmDirections = {
+        ...current.directions,
+        [axis]: !current.directions[axis],
+      };
+      const allGood =
+        nextDirs.up && nextDirs.down && nextDirs.left && nextDirs.right;
+      return {
+        ...prev,
+        electricals: {
+          ...prev.electricals,
+          [id]: {
+            ...current,
+            directions: nextDirs,
+            status: allGood ? current.status : 'Issue',
+          },
+        },
+      };
+    });
+  };
+
+  const handleMarkAllElectricalPendingOk = () => {
+    setSegmentsState((prev) => {
+      const nextElectricals = { ...prev.electricals };
+      for (const item of ELECTRICAL_CHECK_ITEMS) {
+        if (nextElectricals[item.id]?.status === 'Pending') {
+          nextElectricals[item.id] = {
+            ...nextElectricals[item.id],
+            status: 'OK',
+          };
+        }
+      }
+      return { ...prev, electricals: nextElectricals };
+    });
+  };
+
+  const handleUpdateFluidLevel = (id: string, level: FluidLevelStatus) => {
+    setSegmentsState((prev) => ({
+      ...prev,
+      fluids: {
+        ...prev.fluids,
+        [id]: { ...prev.fluids[id], level },
+      },
+    }));
+  };
+
+  const handleToggleFluidLeak = (id: string) => {
+    setSegmentsState((prev) => ({
+      ...prev,
+      fluids: {
+        ...prev.fluids,
+        [id]: {
+          ...prev.fluids[id],
+          leakNoted: !prev.fluids[id].leakNoted,
+        },
+      },
+    }));
+  };
+
+  const handleUpdateFluidNote = (id: string, note: string) => {
+    setSegmentsState((prev) => ({
+      ...prev,
+      fluids: {
+        ...prev.fluids,
+        [id]: { ...prev.fluids[id], note },
+      },
+    }));
+  };
+
+  const handleUpdateMechanicalStatus = (id: string, status: CheckStatus) => {
+    setSegmentsState((prev) => ({
+      ...prev,
+      mechanical: {
+        ...prev.mechanical,
+        [id]: { ...prev.mechanical[id], status },
+      },
+    }));
+  };
+
+  const handleSelectMechanicalTag = (id: string, tag: string) => {
+    setSegmentsState((prev) => {
+      const current = prev.mechanical[id];
+      const nextTag = current.conditionTag === tag ? '' : tag;
+      const isNormal =
+        tag.includes('Normal') ||
+        tag.includes('Smooth') ||
+        tag.includes('Dry') ||
+        tag.includes('No Misfire') ||
+        tag.includes('Firm');
+      const isNa = tag.startsWith('N/A');
+      return {
+        ...prev,
+        mechanical: {
+          ...prev.mechanical,
+          [id]: {
+            ...current,
+            conditionTag: nextTag,
+            status:
+              nextTag === ''
+                ? current.status
+                : isNa
+                  ? 'N/A'
+                  : isNormal
+                    ? 'OK'
+                    : 'Issue',
+          },
+        },
+      };
+    });
+  };
+
+  const handleUpdateMechanicalNote = (id: string, note: string) => {
+    setSegmentsState((prev) => ({
+      ...prev,
+      mechanical: {
+        ...prev.mechanical,
+        [id]: { ...prev.mechanical[id], note },
+      },
+    }));
+  };
+
   // Step 3 Meters & OBD handlers
   const handleUpdatePaint = (
     panelId: string,
@@ -672,8 +909,9 @@ export default function App() {
   const handleQuickFillSample = () => {
     if (activeStep === 2) {
       setPanelsState(createSampleStep2State(intakeState.vehicle.powertrain));
+      setSegmentsState(createSampleSegmentsState(intakeState.vehicle.powertrain));
       setSampleNotice(
-        `Loaded sample panel photos, walk-around clips, and normalized imperfection pins for ${intakeState.vehicle.powertrain} mode.`
+        `Loaded sample 4-side photos & colour mismatch, inline panel captures, outer electricals, and mechanical/fluid checks for ${intakeState.vehicle.powertrain} mode.`
       );
       return;
     }
@@ -702,10 +940,11 @@ export default function App() {
     if (activeStep === 5) {
       const pt = intakeState.vehicle.powertrain;
       setPanelsState(createSampleStep2State(pt));
+      setSegmentsState(createSampleSegmentsState(pt));
       setMetersState(createSampleStep3State(pt, intakeState.baselineVoltageV));
       setRoadTrialState(createSampleStep4State(pt));
       setSampleNotice(
-        `Populated full end-to-end sample findings across Panels, Paint/Tyres/OBD, and Road Trial Audio for this report.`
+        `Populated full end-to-end sample findings across Panels, Electricals, Mechanical/Fluids, Paint/Tyres/OBD, and Road Trial Audio.`
       );
       return;
     }
@@ -726,6 +965,7 @@ export default function App() {
   const handleResetForm = () => {
     setIntakeState(INITIAL_STEP1_STATE);
     setPanelsState(createInitialPanelsState());
+    setSegmentsState(createInitialSegmentsState());
     setMetersState(createInitialStep3State(''));
     setRoadTrialState(createInitialStep4State());
     setActiveStep(1);
@@ -733,6 +973,7 @@ export default function App() {
     try {
       window.localStorage.removeItem(STEP1_STORAGE_KEY);
       window.localStorage.removeItem(STEP2_STORAGE_KEY);
+      window.localStorage.removeItem(STEP2_SEGMENTS_STORAGE_KEY);
       window.localStorage.removeItem(STEP3_STORAGE_KEY);
       window.localStorage.removeItem(STEP4_STORAGE_KEY);
     } catch {
@@ -864,6 +1105,8 @@ export default function App() {
         <Step2PanelCapture
           intakeState={intakeState}
           panelsState={panelsState}
+          metersState={metersState}
+          segmentsState={segmentsState}
           onBackToStep1={() => navigateToStep(1)}
           onProceedToStep3={() => navigateToStep(3)}
           onAddPhoto={handleAddPanelPhoto}
@@ -873,6 +1116,21 @@ export default function App() {
           onToggleMarkClean={handleToggleMarkPanelClean}
           onSavePin={handleSavePanelPin}
           onDeletePin={handleDeletePanelPin}
+          onUpdatePaint={handleUpdatePaint}
+          onCaptureSidePhoto={handleCaptureSidePhoto}
+          onRemoveSidePhoto={handleRemoveSidePhoto}
+          onToggleColourMismatch={handleToggleColourMismatch}
+          onUpdateMismatchNote={handleUpdateMismatchNote}
+          onUpdateElectricalStatus={handleUpdateElectricalStatus}
+          onUpdateElectricalNote={handleUpdateElectricalNote}
+          onToggleOrvmDirection={handleToggleOrvmDirection}
+          onMarkAllElectricalPendingOk={handleMarkAllElectricalPendingOk}
+          onUpdateFluidLevel={handleUpdateFluidLevel}
+          onToggleFluidLeak={handleToggleFluidLeak}
+          onUpdateFluidNote={handleUpdateFluidNote}
+          onUpdateMechanicalStatus={handleUpdateMechanicalStatus}
+          onSelectMechanicalTag={handleSelectMechanicalTag}
+          onUpdateMechanicalNote={handleUpdateMechanicalNote}
         />
       )}
 
@@ -910,6 +1168,7 @@ export default function App() {
         <Step5FinalReport
           intakeState={intakeState}
           panelsState={panelsState}
+          segmentsState={segmentsState}
           metersState={metersState}
           roadTrialState={roadTrialState}
           technicianProfile={technicianProfile}
