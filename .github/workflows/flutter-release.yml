@@ -106,15 +106,31 @@ jobs:
             exit 1
           fi
 
+      - name: Verify runtime build config (no secret values logged)
+        env:
+          ENV_NAME: ${{ inputs.env_name }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ]; then
+            echo "Supabase runtime config detected for $ENV_NAME build."
+            case "$SUPABASE_URL" in
+              https://*) echo "SUPABASE_URL uses https://." ;;
+              *) echo "::warning::SUPABASE_URL does not start with https://. Production builds require an https:// Supabase project URL." ;;
+            esac
+          else
+            echo "::warning::SUPABASE_URL or SUPABASE_ANON_KEY is empty. Add them under Repository Secrets (or Repository Variables) in GitHub Settings -> Secrets and variables -> Actions. App will build in offline-only mode."
+          fi
+
       - name: Build Android App Bundle (AAB) for Google Play
         if: inputs.artifact_format == 'both' || inputs.artifact_format == 'aab'
         env:
           ENV_NAME: ${{ inputs.env_name }}
           BUILD_NAME: ${{ inputs.build_name }}
           BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
-          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
-          API_BASE_URL: ${{ vars.API_BASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL || vars.API_BASE_URL }}
         run: |
           flutter build appbundle --release \
             --build-name="$BUILD_NAME" \
@@ -130,9 +146,9 @@ jobs:
           ENV_NAME: ${{ inputs.env_name }}
           BUILD_NAME: ${{ inputs.build_name }}
           BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
-          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
-          API_BASE_URL: ${{ vars.API_BASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL || vars.API_BASE_URL }}
         run: |
           flutter build apk --release \
             --build-name="$BUILD_NAME" \

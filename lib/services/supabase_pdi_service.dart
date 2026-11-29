@@ -265,8 +265,8 @@ class SupabasePdiService {
     }
 
     final initialized = await Supabase.initialize(
-      url: AppConfig.supabaseUrl,
-      anonKey: AppConfig.supabaseAnonKey,
+      url: AppConfig.supabaseUrl.trim(),
+      anonKey: AppConfig.supabaseAnonKey.trim(),
     );
     return initialized.client;
   }
