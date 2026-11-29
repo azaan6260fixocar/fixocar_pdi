@@ -1473,13 +1473,34 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F7F8FA] text-slate-900">
-      <TopBar
-        activeStep={activeStep}
-        step1Ready={validation.isReady}
-        onSelectStep={navigateToStep}
-        onQuickFillSample={handleQuickFillSample}
-        onBackToQueue={handleBackToQueue}
-      />
+      {currentUser.role === 'customer' ? (
+        <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200">
+          <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <span className="font-display text-lg font-bold tracking-tight text-slate-900">
+                BayCheck Certified PDI Report Dossier
+              </span>
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={handleBackToQueue}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <span>Back to Dashboard</span>
+              </button>
+            </div>
+          </div>
+        </header>
+      ) : (
+        <TopBar
+          activeStep={activeStep}
+          step1Ready={validation.isReady}
+          onSelectStep={navigateToStep}
+          onQuickFillSample={handleQuickFillSample}
+          onBackToQueue={handleBackToQueue}
+        />
+      )}
 
       {sampleNotice && (
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
@@ -1659,6 +1680,7 @@ export default function App() {
           technicianProfile={technicianProfile}
           onJumpToStep={navigateToStep}
           onOpenTechnicianSettings={() => setSettingsOpen(true)}
+          isCustomerView={currentUser.role === 'customer'}
         />
       )}
 

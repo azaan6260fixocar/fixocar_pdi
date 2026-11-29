@@ -66,8 +66,9 @@ interface Step5FinalReportProps {
   metersState: Step3MetersState;
   roadTrialState: Step4RoadTrialState;
   technicianProfile: TechnicianProfile;
-  onJumpToStep: (step: ActiveStep) => void;
-  onOpenTechnicianSettings: () => void;
+  onJumpToStep?: (step: ActiveStep) => void;
+  onOpenTechnicianSettings?: () => void;
+  isCustomerView?: boolean;
 }
 
 export function Step5FinalReport({
@@ -79,12 +80,17 @@ export function Step5FinalReport({
   technicianProfile,
   onJumpToStep,
   onOpenTechnicianSettings,
+  isCustomerView = false,
 }: Step5FinalReportProps) {
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [mlModalOpen, setMlModalOpen] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
   const [shareStatusNote, setShareStatusNote] = useState<string | null>(null);
+  const [lightboxMedia, setLightboxMedia] = useState<{
+    url: string;
+    title: string;
+  } | null>(null);
 
   const evaluation = useMemo(
     () =>
@@ -292,14 +298,16 @@ export function Step5FinalReport({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => onJumpToStep(4)}
-            className="min-h-[42px] px-3.5 py-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Step 4 Audio</span>
-          </button>
+          {!isCustomerView && onJumpToStep && (
+            <button
+              type="button"
+              onClick={() => onJumpToStep(4)}
+              className="min-h-[42px] px-3.5 py-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Step 4 Audio</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -507,20 +515,24 @@ export function Step5FinalReport({
               id="report-vehicle-heading"
               className="text-base font-semibold text-slate-900"
             >
-              01. Vehicle Identity &amp; Diagnostic Tools
+              {isCustomerView ? '01. Vehicle Identity' : '01. Vehicle Identity & Diagnostic Tools'}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Customer details, dealership bay, VIN/odometer verification photo, and calibrated tool kit.
+              {isCustomerView
+                ? 'Customer details, dealership bay, and VIN/odometer verification photo.'
+                : 'Customer details, dealership bay, VIN/odometer verification photo, and calibrated tool kit.'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => onJumpToStep(1)}
-            className="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium text-blue-700 hover:bg-blue-50 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-          >
-            <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Edit Step 1</span>
-          </button>
+          {!isCustomerView && onJumpToStep && (
+            <button
+              type="button"
+              onClick={() => onJumpToStep(1)}
+              className="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium text-blue-700 hover:bg-blue-50 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Edit Step 1</span>
+            </button>
+          )}
         </div>
 
         <div className="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -548,7 +560,7 @@ export function Step5FinalReport({
           </div>
 
           {/* Vehicle Metadata */}
-          <div className="lg:col-span-5">
+          <div className={isCustomerView ? 'lg:col-span-8' : 'lg:col-span-5'}>
             <dl className="divide-y divide-slate-100 text-sm">
               {intakeState.vehicle.pdiId && (
                 <div className="py-2 flex justify-between gap-4">
@@ -609,32 +621,34 @@ export function Step5FinalReport({
             </dl>
           </div>
 
-          {/* Verified Tools List */}
-          <div className="lg:col-span-3 lg:border-l lg:border-slate-200 lg:pl-5">
-            <div className="text-xs font-semibold text-slate-700 mb-2.5">
-              Verified Tool Kit
-            </div>
-            <ul className="space-y-2 text-xs">
-              {TOOL_CHECKLIST_ITEMS.map((tool) => {
-                const ready = Boolean(intakeState.tools[tool.id]);
-                return (
-                  <li
-                    key={tool.id}
-                    className="flex items-center justify-between gap-2"
-                  >
-                    <span className="text-slate-700">{tool.name}</span>
-                    <span
-                      className={`font-medium shrink-0 ${
-                        ready ? 'text-emerald-700' : 'text-slate-400'
-                      }`}
+          {/* Verified Tools List (Hidden in Customer View) */}
+          {!isCustomerView && (
+            <div className="lg:col-span-3 lg:border-l lg:border-slate-200 lg:pl-5">
+              <div className="text-xs font-semibold text-slate-700 mb-2.5">
+                Verified Tool Kit
+              </div>
+              <ul className="space-y-2 text-xs">
+                {TOOL_CHECKLIST_ITEMS.map((tool) => {
+                  const ready = Boolean(intakeState.tools[tool.id]);
+                  return (
+                    <li
+                      key={tool.id}
+                      className="flex items-center justify-between gap-2"
                     >
-                      {ready ? 'Ready' : 'Pending'}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
+                      <span className="text-slate-700">{tool.name}</span>
+                      <span
+                        className={`font-medium shrink-0 ${
+                          ready ? 'text-emerald-700' : 'text-slate-400'
+                        }`}
+                      >
+                        {ready ? 'Ready' : 'Pending'}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
         </div>
       </section>
 
@@ -660,14 +674,16 @@ export function Step5FinalReport({
               {evaluation.counts.totalDefectPins} Defect Pins
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => onJumpToStep(2)}
-            className="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium text-blue-700 hover:bg-blue-50 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-          >
-            <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Edit Step 2</span>
-          </button>
+          {!isCustomerView && onJumpToStep && (
+            <button
+              type="button"
+              onClick={() => onJumpToStep(2)}
+              className="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium text-blue-700 hover:bg-blue-50 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Edit Step 2</span>
+            </button>
+          )}
         </div>
 
         {capturedPanelsForReport.length === 0 ? (
@@ -753,35 +769,74 @@ export function Step5FinalReport({
                           : ''}
                       </p>
                     ) : (
-                      <ul className="space-y-2">
+                      <ul className="space-y-3">
                         {record.imperfections.map((pin) => (
-                          <li key={pin.id} className="text-xs leading-relaxed">
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                              <span className="font-mono font-bold text-slate-900">
-                                Pin #{pin.pinNumber}
-                              </span>
-                              <span className="font-semibold text-slate-900">
-                                {pin.defectType}
-                              </span>
-                              <span className="text-slate-400">·</span>
-                              <span
-                                className={`font-semibold ${
-                                  pin.severity === 'Major'
-                                    ? 'text-red-700'
-                                    : pin.severity === 'Moderate'
-                                      ? 'text-amber-700'
-                                      : 'text-slate-700'
-                                }`}
-                              >
-                                {pin.severity}
-                              </span>
-                              <span className="text-slate-400">·</span>
-                              <span className="font-mono text-[11px] text-slate-500">
-                                ({pin.nx.toFixed(3)}, {pin.ny.toFixed(3)})
-                              </span>
+                          <li
+                            key={pin.id}
+                            className="text-xs leading-relaxed flex items-start justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200 shadow-sm"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                <span className="font-mono font-bold text-slate-900">
+                                  Pin #{pin.pinNumber}
+                                </span>
+                                <span className="font-semibold text-slate-900">
+                                  {pin.defectType}
+                                </span>
+                                <span className="text-slate-400">·</span>
+                                <span
+                                  className={`font-semibold ${
+                                    pin.severity === 'Major'
+                                      ? 'text-red-700'
+                                      : pin.severity === 'Moderate'
+                                        ? 'text-amber-700'
+                                        : 'text-slate-700'
+                                  }`}
+                                >
+                                  {pin.severity}
+                                </span>
+                                <span className="text-slate-400">·</span>
+                                <span className="font-mono text-[11px] text-slate-500">
+                                  ({pin.nx.toFixed(3)}, {pin.ny.toFixed(3)})
+                                </span>
+                              </div>
+                              {pin.note && (
+                                <p className="text-slate-600 mt-1">{pin.note}</p>
+                              )}
                             </div>
-                            {pin.note && (
-                              <p className="text-slate-600 mt-0.5">{pin.note}</p>
+                            {primaryPhoto && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setLightboxMedia({
+                                    url: primaryPhoto.previewUrl,
+                                    title: `${label} — Pin #${pin.pinNumber} (${pin.defectType})`,
+                                  })
+                                }
+                                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-xs inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                              >
+                                <svg
+                                  className="w-3.5 h-3.5 shrink-0"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  viewBox="0 0 24 24"
+                                  aria-hidden="true"
+                                >
+                                  <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    strokeWidth="2"
+                                    d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"
+                                  />
+                                  <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    strokeWidth="2"
+                                    d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"
+                                  />
+                                </svg>
+                                <span>View Photo</span>
+                              </button>
                             )}
                           </li>
                         ))}
@@ -810,13 +865,15 @@ export function Step5FinalReport({
                 {evaluation.counts.electricalIssues} electrical issues
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => onJumpToStep(2)}
-              className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium text-blue-700 hover:bg-blue-50 cursor-pointer"
-            >
-              Edit
-            </button>
+            {!isCustomerView && onJumpToStep && (
+              <button
+                type="button"
+                onClick={() => onJumpToStep(2)}
+                className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium text-blue-700 hover:bg-blue-50 cursor-pointer"
+              >
+                Edit
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -894,13 +951,15 @@ export function Step5FinalReport({
                 {evaluation.counts.mechanicalIssues} mechanical issues
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => onJumpToStep(2)}
-              className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium text-blue-700 hover:bg-blue-50 cursor-pointer"
-            >
-              Edit
-            </button>
+            {!isCustomerView && onJumpToStep && (
+              <button
+                type="button"
+                onClick={() => onJumpToStep(2)}
+                className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium text-blue-700 hover:bg-blue-50 cursor-pointer"
+              >
+                Edit
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
@@ -987,14 +1046,16 @@ export function Step5FinalReport({
                 {evaluation.counts.paintLogged}/11 metal panels measured
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => onJumpToStep(3)}
-              className="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium text-blue-700 hover:bg-blue-50 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Edit Step 3</span>
-            </button>
+            {!isCustomerView && onJumpToStep && (
+              <button
+                type="button"
+                onClick={() => onJumpToStep(3)}
+                className="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium text-blue-700 hover:bg-blue-50 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Edit Step 3</span>
+              </button>
+            )}
           </div>
 
           <div className="overflow-x-auto">
@@ -1074,14 +1135,16 @@ export function Step5FinalReport({
                 {evaluation.counts.tyresFlagged} flagged
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => onJumpToStep(3)}
-              className="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium text-blue-700 hover:bg-blue-50 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Edit Step 3</span>
-            </button>
+            {!isCustomerView && onJumpToStep && (
+              <button
+                type="button"
+                onClick={() => onJumpToStep(3)}
+                className="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium text-blue-700 hover:bg-blue-50 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Edit Step 3</span>
+              </button>
+            )}
           </div>
 
           <div className="overflow-x-auto">
@@ -1173,13 +1236,15 @@ export function Step5FinalReport({
               <BatteryCharging className="w-4 h-4 text-blue-700" aria-hidden="true" />
               <span>05. Battery &amp; OBD2 Scan</span>
             </h2>
-            <button
-              type="button"
-              onClick={() => onJumpToStep(3)}
-              className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium text-blue-700 hover:bg-blue-50 cursor-pointer"
-            >
-              Edit
-            </button>
+            {!isCustomerView && onJumpToStep && (
+              <button
+                type="button"
+                onClick={() => onJumpToStep(3)}
+                className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium text-blue-700 hover:bg-blue-50 cursor-pointer"
+              >
+                Edit
+              </button>
+            )}
           </div>
 
           <dl className="grid grid-cols-3 gap-3 text-center">
@@ -1277,13 +1342,15 @@ export function Step5FinalReport({
                 · {sortedAcousticEvents.length} markers
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => onJumpToStep(4)}
-              className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium text-blue-700 hover:bg-blue-50 cursor-pointer"
-            >
-              Edit
-            </button>
+            {!isCustomerView && onJumpToStep && (
+              <button
+                type="button"
+                onClick={() => onJumpToStep(4)}
+                className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium text-blue-700 hover:bg-blue-50 cursor-pointer"
+              >
+                Edit
+              </button>
+            )}
           </div>
 
           {/* Maneuvers checklist readout */}
@@ -1521,6 +1588,44 @@ export function Step5FinalReport({
                 <Download className="w-4 h-4" aria-hidden="true" />
                 <span>Download .json</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Lightbox Media Modal for Customer Report */}
+      {lightboxMedia && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Inspection photo viewer"
+          onClick={() => setLightboxMedia(null)}
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full overflow-hidden shadow-2xl flex flex-col"
+          >
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+              <h3 className="text-sm font-bold text-slate-900 truncate">
+                {lightboxMedia.title}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setLightboxMedia(null)}
+                aria-label="Close photo viewer"
+                className="min-h-[36px] min-w-[36px] rounded-lg hover:bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="relative aspect-[4/3] bg-slate-900 overflow-hidden flex items-center justify-center">
+              <img
+                src={lightboxMedia.url}
+                alt={lightboxMedia.title}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-contain"
+              />
             </div>
           </div>
         </div>
