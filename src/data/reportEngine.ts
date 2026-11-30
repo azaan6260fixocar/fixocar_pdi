@@ -40,7 +40,8 @@ import {
 export type PdiVerdictLabel =
   | 'Recommended for Delivery'
   | 'Minor Rectification Needed'
-  | 'Hold Delivery — Major Issues';
+  | 'Hold Delivery — Major Issues'
+  | 'Hold Delivery — Poor Car / High Risk';
 
 export interface ScoreDeduction {
   id: string;
@@ -96,6 +97,24 @@ export function evaluateFinalPdiReport(
 ): ReportEvaluation {
   const deductions: ScoreDeduction[] = [];
 
+  const pdiType = intake.vehicle.pdiType || 'new_car';
+  const mult = pdiType === 'new_car' ? 1.8 : 1.0;
+  const pushDed = (
+    id: string,
+    category: ScoreDeduction['category'],
+    basePts: number,
+    isMajor: boolean,
+    summary: string
+  ) => {
+    deductions.push({
+      id,
+      category,
+      points: Math.max(1, Math.round(basePts * mult)),
+      isMajorTrigger: isMajor,
+      summary,
+    });
+  };
+
   // 1. Step 2 Panel Imperfection Pins
   let panelsClean = 0;
   let panelsFlagged = 0;
@@ -119,13 +138,13 @@ export function evaluateFinalPdiReport(
       totalDefectPins += 1;
       const pts =
         pin.severity === 'Major' ? 14 : pin.severity === 'Moderate' ? 7 : 3;
-      deductions.push({
-        id: `ded-pin-${pin.id}`,
-        category: 'Panels',
-        points: pts,
-        isMajorTrigger: pin.severity === 'Major',
-        summary: `${panelLabel}: ${pin.defectType} (${pin.severity})`,
-      });
+      pushDed(
+        `ded-pin-${pin.id}`,
+        'Panels',
+        pts,
+        pin.severity === 'Major',
+        `${panelLabel}: ${pin.defectType} (${pin.severity})`
+      );
     }
   }
 
@@ -140,13 +159,13 @@ export function evaluateFinalPdiReport(
       const rec = segments.sides[side.id];
       if (rec?.hasColourMismatch) {
         colourMismatches += 1;
-        deductions.push({
-          id: `ded-mismatch-${side.id}`,
-          category: 'Panels',
-          points: 8,
-          isMajorTrigger: false,
-          summary: `Colour mismatch on ${side.label}${rec.mismatchNote ? `: ${rec.mismatchNote}` : ''}`,
-        });
+        pushDed(
+          `ded-mismatch-${side.id}`,
+          'Panels',
+          8,
+          false,
+          `Colour mismatch on ${side.label}${rec.mismatchNote ? `: ${rec.mismatchNote}` : ''}`
+        );
       }
     }
 
@@ -159,13 +178,13 @@ export function evaluateFinalPdiReport(
       const rec = segments.electricals[item.id];
       if (isElectricalFlagged(rec)) {
         electricalIssues += 1;
-        deductions.push({
-          id: `ded-elec-${item.id}`,
-          category: 'Electricals',
-          points: 4,
-          isMajorTrigger: false,
-          summary: `${getElectricalLabel(item, intake.vehicle.powertrain)}${rec?.note ? ` — ${rec.note}` : ''}`,
-        });
+        pushDed(
+          `ded-elec-${item.id}`,
+          'Electricals',
+          4,
+          false,
+          `${getElectricalLabel(item, intake.vehicle.powertrain)}${rec?.note ? ` — ${rec.note}` : ''}`
+        );
       }
     }
 
@@ -175,22 +194,22 @@ export function evaluateFinalPdiReport(
       if (isFluidFlagged(rec) && rec) {
         fluidIssues += 1;
         if (rec.leakNoted) {
-          deductions.push({
-            id: `ded-fluid-leak-${fluid.id}`,
-            category: 'Mechanical & Fluids',
-            points: 10,
-            isMajorTrigger: true,
-            summary: `${fluidLabel}: Leak noted${rec.note ? ` — ${rec.note}` : ''}`,
-          });
+          pushDed(
+            `ded-fluid-leak-${fluid.id}`,
+            'Mechanical & Fluids',
+            10,
+            true,
+            `${fluidLabel}: Leak noted${rec.note ? ` — ${rec.note}` : ''}`
+          );
         }
         if (rec.level === 'Low' || rec.level === 'Abnormal') {
-          deductions.push({
-            id: `ded-fluid-lvl-${fluid.id}`,
-            category: 'Mechanical & Fluids',
-            points: rec.level === 'Abnormal' ? 6 : 3,
-            isMajorTrigger: false,
-            summary: `${fluidLabel}: ${rec.level}${rec.note ? ` — ${rec.note}` : ''}`,
-          });
+          pushDed(
+            `ded-fluid-lvl-${fluid.id}`,
+            'Mechanical & Fluids',
+            rec.level === 'Abnormal' ? 6 : 3,
+            false,
+            `${fluidLabel}: ${rec.level}${rec.note ? ` — ${rec.note}` : ''}`
+          );
         }
       }
     }
@@ -200,13 +219,13 @@ export function evaluateFinalPdiReport(
       if (rec?.status === 'Issue') {
         mechanicalIssues += 1;
         const isMajor = Boolean(mech.isMajorOnIssue);
-        deductions.push({
-          id: `ded-mech-${mech.id}`,
-          category: 'Mechanical & Fluids',
-          points: isMajor ? 10 : 6,
-          isMajorTrigger: isMajor,
-          summary: `${mech.label}${rec.conditionTag ? ` [${rec.conditionTag}]` : ''}${rec.note ? ` — ${rec.note}` : ''}`,
-        });
+        pushDed(
+          `ded-mech-${mech.id}`,
+          'Mechanical & Fluids',
+          isMajor ? 10 : 6,
+          isMajor,
+          `${mech.label}${rec.conditionTag ? ` [${rec.conditionTag}]` : ''}${rec.note ? ` — ${rec.note}` : ''}`
+        );
       }
     }
   }
@@ -222,25 +241,25 @@ export function evaluateFinalPdiReport(
 
     if (analysis.status === 'Repaint / Filler Alert') {
       paintAlerts += 1;
-      deductions.push({
-        id: `ded-paint-${metalPanel.id}`,
-        category: 'Paint',
-        points: 15,
-        isMajorTrigger: true,
-        summary: `${metalPanel.label}: Repaint / Filler Alert (mean ${analysis.mean} µm)`,
-      });
+      pushDed(
+        `ded-paint-${metalPanel.id}`,
+        'Paint',
+        15,
+        true,
+        `${metalPanel.label}: Repaint / Filler Alert (mean ${analysis.mean} µm)`
+      );
     } else if (
       analysis.status === 'Thick / Polish' ||
       analysis.status === 'Thin Clearcoat'
     ) {
       paintThickOrThin += 1;
-      deductions.push({
-        id: `ded-paint-${metalPanel.id}`,
-        category: 'Paint',
-        points: 4,
-        isMajorTrigger: false,
-        summary: `${metalPanel.label}: ${analysis.status} (mean ${analysis.mean} µm)`,
-      });
+      pushDed(
+        `ded-paint-${metalPanel.id}`,
+        'Paint',
+        4,
+        false,
+        `${metalPanel.label}: ${analysis.status} (mean ${analysis.mean} µm)`
+      );
     }
   }
 
@@ -255,22 +274,22 @@ export function evaluateFinalPdiReport(
     if (analysis.isFlagged) tyresFlagged += 1;
 
     if (analysis.sidewallFlag && reading) {
-      deductions.push({
-        id: `ded-tyre-sw-${pos.id}`,
-        category: 'Tyres',
-        points: 16,
-        isMajorTrigger: true,
-        summary: `${pos.label}: Sidewall ${reading.sidewall} detected`,
-      });
+      pushDed(
+        `ded-tyre-sw-${pos.id}`,
+        'Tyres',
+        16,
+        true,
+        `${pos.label}: Sidewall ${reading.sidewall} detected`
+      );
     }
     if (analysis.lowTreadFlag) {
-      deductions.push({
-        id: `ded-tyre-tr-${pos.id}`,
-        category: 'Tyres',
-        points: 12,
-        isMajorTrigger: true,
-        summary: `${pos.label}: Tread depth below 3.0 mm (min ${analysis.minTreadMm?.toFixed(1)} mm)`,
-      });
+      pushDed(
+        `ded-tyre-tr-${pos.id}`,
+        'Tyres',
+        12,
+        true,
+        `${pos.label}: Tread depth below 3.0 mm (min ${analysis.minTreadMm?.toFixed(1)} mm)`
+      );
     }
   }
 
@@ -279,42 +298,42 @@ export function evaluateFinalPdiReport(
     meters.batteryObd.restingVoltageV.trim() || intake.baselineVoltageV.trim();
   const restingEval = assessBaselineVoltage(effectiveRestingV);
   if (restingEval.status === 'critical_low') {
-    deductions.push({
-      id: 'ded-batt-resting',
-      category: 'Battery & OBD',
-      points: 12,
-      isMajorTrigger: true,
-      summary: `12V Battery critically discharged (${effectiveRestingV} V resting)`,
-    });
+    pushDed(
+      'ded-batt-resting',
+      'Battery & OBD',
+      12,
+      true,
+      `12V Battery critically discharged (${effectiveRestingV} V resting)`
+    );
   } else if (restingEval.status === 'low') {
-    deductions.push({
-      id: 'ded-batt-resting-low',
-      category: 'Battery & OBD',
-      points: 4,
-      isMajorTrigger: false,
-      summary: `12V Battery below ideal resting range (${effectiveRestingV} V)`,
-    });
+    pushDed(
+      'ded-batt-resting-low',
+      'Battery & OBD',
+      4,
+      false,
+      `12V Battery below ideal resting range (${effectiveRestingV} V)`
+    );
   }
 
   const sohRaw = meters.batteryObd.loadSohPercent.trim();
   if (sohRaw !== '' && !Number.isNaN(Number(sohRaw))) {
     const soh = Number(sohRaw);
     if (soh < 70) {
-      deductions.push({
-        id: 'ded-batt-soh',
-        category: 'Battery & OBD',
-        points: 12,
-        isMajorTrigger: true,
-        summary: `12V Battery Load/SOH critically low (${soh}%)`,
-      });
+      pushDed(
+        'ded-batt-soh',
+        'Battery & OBD',
+        12,
+        true,
+        `12V Battery Load/SOH critically low (${soh}%)`
+      );
     } else if (soh < 85) {
-      deductions.push({
-        id: 'ded-batt-soh-warn',
-        category: 'Battery & OBD',
-        points: 4,
-        isMajorTrigger: false,
-        summary: `12V Battery Load/SOH marginal (${soh}%)`,
-      });
+      pushDed(
+        'ded-batt-soh-warn',
+        'Battery & OBD',
+        4,
+        false,
+        `12V Battery Load/SOH marginal (${soh}%)`
+      );
     }
   }
 
@@ -322,13 +341,13 @@ export function evaluateFinalPdiReport(
   if (chgRaw !== '' && !Number.isNaN(Number(chgRaw))) {
     const chg = Number(chgRaw);
     if (chg < 13.7 || chg > 14.7) {
-      deductions.push({
-        id: 'ded-batt-chg',
-        category: 'Battery & OBD',
-        points: 10,
-        isMajorTrigger: chg < 13.2 || chg > 15.0,
-        summary: `Charging voltage outside 13.7–14.7V nominal band (${chg.toFixed(2)} V)`,
-      });
+      pushDed(
+        'ded-batt-chg',
+        'Battery & OBD',
+        10,
+        chg < 13.2 || chg > 15.0,
+        `Charging voltage outside 13.7–14.7V nominal band (${chg.toFixed(2)} V)`
+      );
     }
   }
 
@@ -342,13 +361,13 @@ export function evaluateFinalPdiReport(
       if (dtc.status === 'Active') activeDtcs += 1;
       const pts =
         dtc.status === 'Active' ? 14 : dtc.status === 'Pending' ? 7 : 2;
-      deductions.push({
-        id: `ded-dtc-${dtc.id}`,
-        category: 'Battery & OBD',
-        points: pts,
-        isMajorTrigger: dtc.status === 'Active',
-        summary: `OBD ${dtc.code} (${dtc.module} · ${dtc.status})`,
-      });
+      pushDed(
+        `ded-dtc-${dtc.id}`,
+        'Battery & OBD',
+        pts,
+        dtc.status === 'Active',
+        `OBD ${dtc.code} (${dtc.module} · ${dtc.status})`
+      );
     }
   }
 
@@ -362,13 +381,13 @@ export function evaluateFinalPdiReport(
       evt.label === 'Suspension Clunk / Knock' ||
       evt.label === 'Steering Creak / Play' ||
       evt.label === 'Brake Squeal / Grind';
-    deductions.push({
-      id: `ded-audio-${evt.id}`,
-      category: 'Road Trial',
-      points: isMechanicalNoise ? 6 : 3,
-      isMajorTrigger: false,
-      summary: `${evt.label} at ${formatRoadTimestamp(evt.timestampSeconds)}`,
-    });
+    pushDed(
+      `ded-audio-${evt.id}`,
+      'Road Trial',
+      isMechanicalNoise ? 6 : 3,
+      false,
+      `${evt.label} at ${formatRoadTimestamp(evt.timestampSeconds)}`
+    );
   }
 
   const totalDeductionPoints = deductions.reduce((acc, d) => acc + d.points, 0);
@@ -379,23 +398,46 @@ export function evaluateFinalPdiReport(
   let verdictTone: 'emerald' | 'amber' | 'red';
   let verdictSummary: string;
 
-  if (score < 70 || majorTriggerCount > 0) {
-    verdict = 'Hold Delivery — Major Issues';
-    verdictTone = 'red';
-    verdictSummary =
-      majorTriggerCount > 0
-        ? `${majorTriggerCount} major inspection ${majorTriggerCount === 1 ? 'finding requires' : 'findings require'} dealer rectification or replacement before signing delivery acceptance.`
-        : 'Cumulative inspection deductions fall below the 70-point delivery threshold; resolve flagged items before handover.';
-  } else if (score < 90 || deductions.length > 0) {
-    verdict = 'Minor Rectification Needed';
-    verdictTone = 'amber';
-    verdictSummary =
-      'No safety-critical or structural defects found, but minor cosmetic, calibration, or acoustic items should be noted on the dealer due-bill.';
+  if (pdiType === 'new_car') {
+    if (score < 70 || majorTriggerCount > 0) {
+      verdict = 'Hold Delivery — Major Issues';
+      verdictTone = 'red';
+      verdictSummary =
+        majorTriggerCount > 0
+          ? `${majorTriggerCount} major inspection finding(s) require dealer rectification before delivery on this new vehicle.`
+          : 'New car score falls below 70; major defects identified.';
+    } else if (score < 90 || deductions.length > 0) {
+      verdict = 'Minor Rectification Needed';
+      verdictTone = 'amber';
+      verdictSummary =
+        'New car score is below 90 (strict zero-tolerance threshold for delivery recommendation). Minor cosmetic or paint touch-ups needed.';
+    } else {
+      verdict = 'Recommended for Delivery';
+      verdictTone = 'emerald';
+      verdictSummary =
+        'New vehicle meets strict >90 delivery score threshold across all factory inspections and paint checks.';
+    }
   } else {
-    verdict = 'Recommended for Delivery';
-    verdictTone = 'emerald';
-    verdictSummary =
-      'Vehicle meets pre-delivery factory tolerances across exterior panels, paint readings, tyres, electrical/OBD diagnostics, and road trial.';
+    // used_car
+    // Above 70% means good to go, less than 50% score should show poor car
+    if (score < 50 || majorTriggerCount > 0) {
+      verdict = 'Hold Delivery — Poor Car / High Risk';
+      verdictTone = 'red';
+      verdictSummary =
+        score < 50
+          ? `Used car score is ${score}/100 (<50 indicates a Poor Car / High Risk vehicle requiring major overhaul or rejection).`
+          : 'Major structural or mechanical defects identified on used car inspection.';
+    } else if (score < 70) {
+      verdict = 'Minor Rectification Needed';
+      verdictTone = 'amber';
+      verdictSummary =
+        `Used car score is ${score}/100 (between 50 and 70; acceptable condition with minor service rectification required).`;
+    } else {
+      verdict = 'Recommended for Delivery';
+      verdictTone = 'emerald';
+      verdictSummary =
+        `Used car score is ${score}/100 (>70 indicates Good to Go condition with normal wear and tear).`;
+    }
   }
 
   return {

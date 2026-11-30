@@ -162,6 +162,7 @@ export const INITIAL_VEHICLE_DATA: VehicleIntakeData = {
   odometerKm: '',
   vinNumber: '',
   powertrain: 'ICE',
+  pdiType: 'new_car',
 };
 
 export const INITIAL_TOOLS_STATE: ToolReadinessState = {

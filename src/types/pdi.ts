@@ -90,6 +90,8 @@ export interface CustomerRecord {
   phone: string;
 }
 
+export type PdiType = 'new_car' | 'used_car';
+
 export type PdiRequestStatus =
   | 'Requested'
   | 'Accepted'
@@ -110,6 +112,7 @@ export interface PdiRequestRecord {
   vinNumber: string;
   odometerKm: string;
   powertrain: PowertrainType;
+  pdiType?: PdiType;
   scheduledSlot: string;
   status: PdiRequestStatus;
   priorityNote?: string;
@@ -142,6 +145,7 @@ export interface VehicleIntakeData {
   odometerKm: string;
   vinNumber: string;
   powertrain: PowertrainType;
+  pdiType?: PdiType;
 }
 
 export interface VinOdometerPhoto {

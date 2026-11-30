@@ -280,8 +280,56 @@ export function VehicleIntakeSection({
           </div>
         </div>
 
-        {/* Powertrain Segmented Control */}
+        {/* PDI Type Segmented Control */}
         <div className="pt-2">
+          <span id="pdi-type-label" className={labelClassName}>
+            Inspection Type <span className="text-red-600">*</span>
+          </span>
+          <div
+            role="radiogroup"
+            aria-labelledby="pdi-type-label"
+            className="grid grid-cols-2 gap-3 p-1.5 rounded-xl bg-slate-100 border border-slate-200/80"
+          >
+            {[
+              {
+                value: 'new_car' as const,
+                label: 'New Car PDI',
+                caption: 'Strict zero-tolerance (>90 score required to recommend)',
+              },
+              {
+                value: 'used_car' as const,
+                label: 'Used Car PDI',
+                caption: 'Condition standards (>70 good to go, <50 poor car)',
+              },
+            ].map((option) => {
+              const isSelected = (vehicle.pdiType || 'new_car') === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  onClick={() => onFieldChange('pdiType', option.value)}
+                  className={`min-h-[52px] px-3.5 py-2.5 rounded-lg text-left transition-all flex flex-col justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                    isSelected
+                      ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200 font-semibold'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 font-normal'
+                  }`}
+                >
+                  <span className="block text-sm leading-tight">
+                    {option.label}
+                  </span>
+                  <span className="block text-[11px] text-slate-500 font-normal truncate mt-0.5">
+                    {option.caption}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Powertrain Segmented Control */}
+        <div className="pt-4">
           <span id="powertrain-label" className={labelClassName}>
             Powertrain Configuration <span className="text-red-600">*</span>
           </span>
